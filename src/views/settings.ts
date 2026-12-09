@@ -5,6 +5,7 @@ import { decryptBackup, encryptBackup, isEncrypted, saveFile } from '../lib/back
 import { validateBackup } from '../lib/db';
 import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
+import { lockSettingsCard } from './lockSettings';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
 
 export const settingsView: FeatureModule = {
@@ -60,6 +61,9 @@ export const settingsView: FeatureModule = {
     });
 
     const lastBackup = await ctx.db.getSetting<string | null>('lastBackupAt', null);
+    const reminder = h('input', { type: 'checkbox', checked: await ctx.db.getSetting<boolean>('backupReminder', true) });
+    reminder.addEventListener('change', async () => { await ctx.db.setSetting('backupReminder', reminder.checked); ctx.toast(t('Saved')); });
+    const lockCard = await lockSettingsCard(ctx, () => ctx.go('settings'));
     const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null;
     const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
 
@@ -79,7 +83,9 @@ export const settingsView: FeatureModule = {
       h('section', { class: 'card' }, h('h2', {}, t('Backup')),
         h('p', { class: 'small muted' }, lastBackup ? t('Last backup: {date}', { date: new Date(lastBackup).toLocaleDateString(locale()) }) : t('No backup saved yet.')),
         h('p', { class: 'small' }, t('Use a backup to move your data to a new phone or computer, or to keep it safe. Add a passphrase so the file is unreadable without it (if you forget the passphrase, the backup cannot be opened).')),
-        pass, h('div', { class: 'actions' }, exportBtn, h('button', { class: 'btn', onclick: () => fileIn.click() }, t('Restore from file')), fileIn)),
+        pass, h('div', { class: 'actions' }, exportBtn, h('button', { class: 'btn', onclick: () => fileIn.click() }, t('Restore from file')), fileIn),
+        h('label', { class: 'switch' }, reminder, h('span', {}, t('Remind me to save a backup every month')), h('small', { class: 'hint' }, t('Shown on the Overview screen. The app cannot send notifications.')))),
+      lockCard,
       h('section', { class: 'card' }, h('h2', {}, t('Storage')),
         h('p', { class: 'small' }, isStandalone() ? t('Installed as an app ✓') : t('Not installed. Install it to your Home Screen to keep data from being cleared.')),
         h('p', { class: 'small' }, persisted ? t('Storage is protected from automatic clean-up ✓') : t('Storage may be cleared by the browser if the device runs low on space.')),
