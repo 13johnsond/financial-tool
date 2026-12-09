@@ -3,7 +3,7 @@
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Account, Category, ImportBatch } from '../../lib/types';
-import { parseStatement } from './parseStatement';
+import { parseStatement, type StatementRegion } from './parseStatement';
 import { buildImport, type ImportPreview } from './importStatement';
 import { readStatementFile, NeedsPasswordError } from './loadPdf';
 import { PdfHasNoTextError } from './extractText';
@@ -40,6 +40,12 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   }
   const select = h('select', { 'aria-label': 'Account' },
     ...accounts.map((a) => h('option', { value: a.id }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''}`)));
+  // Statement format. Auto works for most; forcing it helps when a statement has too few clues.
+  const formatSel = h('select', { 'aria-label': 'Statement format' },
+    h('option', { value: 'auto' }, 'Detect automatically'),
+    h('option', { value: 'us' }, 'United States (11/25/2026, 1,234.56)'),
+    h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
+    h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Statement PDF' });
   const status = h('p', { class: 'st-muted', role: 'status' });
   file.addEventListener('change', async () => {
@@ -48,23 +54,27 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     const account = accounts.find((a) => a.id === select.value)!;
     for (const f of files) {
       status.textContent = `Reading ${f.name}…`;
-      const preview = await readAndPreview(f, account, repo, status);
+      const region = formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
+      const preview = await readAndPreview(f, account, repo, status, region);
       if (!preview) continue;
       const saved = await renderReview(root, ctx, repo, account, preview, files.length > 1);
       if (!saved) break;
     }
     await renderPicker(root, ctx, repo);
   });
-  wrap.append(h('div', { class: 'st-card' }, h('label', {}, 'Account ', select), h('p', {}), file, status));
+  wrap.append(h('div', { class: 'st-card' }, h('label', {}, 'Account ', select), h('p', {}), h('label', {}, 'Format ', formatSel), h('p', {}), file, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
 }
 
-async function readAndPreview(f: File, account: Account, repo: StatementsRepo, status: HTMLElement): Promise<ImportPreview | null> {
+async function readAndPreview(f: File, account: Account, repo: StatementsRepo, status: HTMLElement, region?: StatementRegion): Promise<ImportPreview | null> {
   let password: string | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const lines = await readStatementFile(f, password);
-      const parsed = parseStatement(lines);
+      const parsed = parseStatement(lines, { region });
+      if (parsed.currency && parsed.currency !== account.currency) {
+        parsed.warnings.unshift(`This statement looks like it is in ${parsed.currency}, but the account "${account.name}" is set to ${account.currency}. Check you picked the right account.`);
+      }
       const [existing, rules, categories] = await Promise.all([repo.transactions(), repo.rules(), ensureCategories(repo)]);
       return buildImport({ parsed, accountId: account.id, fileName: f.name, existing, rules, categories, newId });
     } catch (e) {
@@ -107,8 +117,8 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
       const diff = r.expectedNet - net;
       reconLine.className = diff === 0 ? 'st-ok' : 'st-warn';
       reconLine.textContent = diff === 0
-        ? '✓ Every dollar matches the statement\'s opening and closing balances.'
-        : `Totals are off by ${ctx.money(Math.abs(diff))} compared with the statement. A line may be missing or have the wrong sign.`;
+        ? '✓ Every amount matches the statement\'s opening and closing balances.'
+        : `Totals are off by ${ctx.money(Math.abs(diff), account.currency)} compared with the statement. A line may be missing or have the wrong sign.`;
     };
     updateRecon();
     banner.append(reconLine);
@@ -120,10 +130,10 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
     for (const r of p.rows) {
       const box = h('input', { type: 'checkbox', checked: include.get(r.tx.id), 'aria-label': 'Include' });
       box.addEventListener('change', () => include.set(r.tx.id, box.checked));
-      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: 'Switch money in / out' }, ctx.money(r.tx.amount));
+      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: 'Switch money in / out' }, ctx.money(r.tx.amount, account.currency));
       amt.addEventListener('click', () => {
         r.tx.amount = -r.tx.amount;
-        amt.textContent = ctx.money(r.tx.amount);
+        amt.textContent = ctx.money(r.tx.amount, account.currency);
         amt.classList.toggle('st-in', r.tx.amount > 0);
         updateRecon();
       });

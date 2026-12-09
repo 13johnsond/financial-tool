@@ -70,12 +70,50 @@ export const BUILTIN_KEYWORDS: [string, ID][] = [
 ];
 
 /**
+ * Spanish (Spain) and Mexican merchants and statement wording. Written without accents:
+ * descriptions are folded (accents removed) before matching. Transfers first, as above.
+ */
+export const BUILTIN_KEYWORDS_ES_MX: [string, ID][] = [
+  ['traspaso', 'cat-transfer'], ['transferencia', 'cat-transfer'], ['spei enviado', 'cat-transfer'],
+  ['pago tarjeta', 'cat-transfer'], ['pago a tarjeta', 'cat-transfer'], ['pago recibido', 'cat-transfer'],
+  ['pago de tarjeta', 'cat-transfer'], ['su pago', 'cat-transfer'], ['retiro cajero', 'cat-transfer'], ['reintegro cajero', 'cat-transfer'],
+  ['nomina', 'cat-income'], ['spei recibido', 'cat-income'], ['abono de sueldo', 'cat-income'], ['sueldo', 'cat-income'],
+  ['comision', 'cat-fees'], ['intereses', 'cat-fees'], ['iva comision', 'cat-fees'], ['anualidad', 'cat-fees'],
+  ['alquiler', 'cat-rent'], ['arrendamiento', 'cat-rent'], ['hipoteca', 'cat-rent'], ['renta depto', 'cat-rent'], ['pago de renta', 'cat-rent'],
+  ['iberdrola', 'cat-utilities'], ['endesa', 'cat-utilities'], ['naturgy', 'cat-utilities'], ['repsol luz', 'cat-utilities'],
+  ['cfe', 'cat-utilities'], ['canal de isabel', 'cat-utilities'], ['aguas de', 'cat-utilities'], ['sacmex', 'cat-utilities'], ['gas natural', 'cat-utilities'],
+  ['telcel', 'cat-phone-internet'], ['telmex', 'cat-phone-internet'], ['izzi', 'cat-phone-internet'], ['totalplay', 'cat-phone-internet'],
+  ['megacable', 'cat-phone-internet'], ['movistar', 'cat-phone-internet'], ['vodafone', 'cat-phone-internet'], ['orange', 'cat-phone-internet'],
+  ['masmovil', 'cat-phone-internet'], ['yoigo', 'cat-phone-internet'], ['digi spain', 'cat-phone-internet'], ['bait', 'cat-phone-internet'],
+  ['seguro', 'cat-insurance'], ['mapfre', 'cat-insurance'], ['mutua', 'cat-insurance'], ['gnp', 'cat-insurance'], ['qualitas', 'cat-insurance'], ['axa', 'cat-insurance'],
+  ['mercadona', 'cat-groceries'], ['carrefour', 'cat-groceries'], ['lidl', 'cat-groceries'], ['eroski', 'cat-groceries'], ['alcampo', 'cat-groceries'],
+  ['supermercado', 'cat-groceries'], ['hipercor', 'cat-groceries'], ['ahorramas', 'cat-groceries'],
+  ['soriana', 'cat-groceries'], ['chedraui', 'cat-groceries'], ['bodega aurrera', 'cat-groceries'], ['la comer', 'cat-groceries'],
+  ['superama', 'cat-groceries'], ['heb', 'cat-groceries'], ['city market', 'cat-groceries'], ['sams club', 'cat-groceries'], ["sam's", 'cat-groceries'],
+  ['oxxo gas', 'cat-transport'], ['pemex', 'cat-transport'], ['gasolinera', 'cat-transport'], ['gasolina', 'cat-transport'], ['cepsa', 'cat-transport'],
+  ['repsol', 'cat-transport'], ['galp', 'cat-transport'], ['renfe', 'cat-transport'], ['cabify', 'cat-transport'], ['didi', 'cat-transport'],
+  ['metro de', 'cat-transport'], ['peaje', 'cat-transport'], ['caseta', 'cat-transport'], ['iave', 'cat-transport'], ['estacionamiento', 'cat-transport'], ['aparcamiento', 'cat-transport'],
+  ['oxxo', 'cat-groceries'], ['7-eleven', 'cat-groceries'],
+  ['restaurante', 'cat-dining'], ['cafeteria', 'cat-dining'], ['rappi', 'cat-dining'], ['glovo', 'cat-dining'], ['just eat', 'cat-dining'],
+  ['telepizza', 'cat-dining'], ['vips', 'cat-dining'], ['taqueria', 'cat-dining'], ['tacos', 'cat-dining'], ['bar ', 'cat-dining'],
+  ['el corte ingles', 'cat-shopping'], ['zara', 'cat-shopping'], ['primark', 'cat-shopping'], ['mercado libre', 'cat-shopping'], ['mercadolibre', 'cat-shopping'],
+  ['mercadopago', 'cat-shopping'], ['liverpool', 'cat-shopping'], ['coppel', 'cat-shopping'], ['sears', 'cat-shopping'], ['wal mart', 'cat-shopping'],
+  ['walmart', 'cat-shopping'], ['elektra', 'cat-shopping'], ['ikea', 'cat-shopping'], ['decathlon', 'cat-shopping'], ['fnac', 'cat-shopping'], ['mediamarkt', 'cat-shopping'],
+  ['cinepolis', 'cat-entertainment'], ['cinemex', 'cat-entertainment'], ['cines', 'cat-entertainment'], ['ticketmaster', 'cat-entertainment'],
+  ['farmacia', 'cat-health'], ['farmacias', 'cat-health'], ['similares', 'cat-health'], ['clinica', 'cat-health'], ['hospital', 'cat-health'], ['dentista', 'cat-health'],
+  ['vuelo', 'cat-travel'], ['iberia', 'cat-travel'], ['vueling', 'cat-travel'], ['ryanair', 'cat-travel'], ['aeromexico', 'cat-travel'],
+  ['volaris', 'cat-travel'], ['viva aerobus', 'cat-travel'], ['ado ', 'cat-travel'], ['hotel', 'cat-travel'], ['booking', 'cat-travel'],
+  ['peluqueria', 'cat-personal'], ['barberia', 'cat-personal'], ['estetica', 'cat-personal'],
+  ['donativo', 'cat-gifts'], ['donacion', 'cat-gifts'], ['cruz roja', 'cat-gifts'],
+];
+
+/**
  * Normalize a bank description so the same merchant matches across statements:
  * "POS DEBIT 12/03 STARBUCKS STORE #1234 SEATTLE WA" -> "starbucks store seattle wa".
  */
 export function normalizeMerchant(description: string): string {
-  return ` ${description.toLowerCase()} `
-    .replace(/\b(pos|debit|credit|card|purchase|recurring|preauthorized|checkcard|visa|mc|ach|withdrawal|web id|ppd id|ccd id)\b/g, ' ')
+  return ` ${description.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()} `
+    .replace(/\b(pos|debit|credit|card|purchase|recurring|preauthorized|checkcard|visa|mc|ach|withdrawal|web id|ppd id|ccd id|compra|compras|tarj\.?|en comercio|recibo)\b/g, ' ')
     .replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' ') // embedded dates
     .replace(/#\s?\d+/g, ' ') // store numbers
     .replace(/\b[x*]{2,}\d+\b/g, ' ') // masked card numbers
@@ -116,7 +154,7 @@ export function categorize(
       return { categoryId: r.categoryId, basis: 'user-rule', ruleId: r.id };
     }
   }
-  for (const [kw, cat] of BUILTIN_KEYWORDS) {
+  for (const [kw, cat] of [...BUILTIN_KEYWORDS, ...BUILTIN_KEYWORDS_ES_MX]) {
     if (!ok(cat)) continue;
     // Income keywords only make sense for money in; skip them for money out.
     if (cat === 'cat-income' && amount < 0) continue;

@@ -21,12 +21,22 @@ export const budgetModule: FeatureModule = {
   async render(root, ctx) {
     const repo = repoFromDb(ctx.db);
     await ensureCategories(repo);
-    const state = { month: todayLocal().slice(0, 7), open: null as string | null, editing: false };
+    const settings = await ctx.db.settings();
+    const base = settings.baseCurrency;
+    const state = { month: todayLocal().slice(0, 7), open: null as string | null, editing: false, currency: base };
     const draw = async () => {
-      const [transactions, categories] = await Promise.all([repo.transactions(), repo.categories()]);
+      const [allTx, categories, accounts] = await Promise.all([repo.transactions(), repo.categories(), repo.accounts()]);
+      // Never add up different currencies. Show one currency at a time; budgets are in the base currency.
+      const curOf = new Map(accounts.map((a) => [a.id, a.currency]));
+      const currencies = [...new Set(allTx.map((t) => curOf.get(t.accountId) ?? base))].sort();
+      if (!currencies.includes(state.currency)) state.currency = currencies.includes(base) || !currencies.length ? base : currencies[0]!;
+      const transactions = allTx.filter((t) => (curOf.get(t.accountId) ?? base) === state.currency);
+      const cur = state.currency;
+      const cx: AppContext = { ...ctx, money: (c, currency) => ctx.money(c, currency ?? cur) };
+      const cats = cur === base ? categories : categories.map((c) => ({ ...c, monthlyBudget: 0 }));
       root.replaceChildren(state.editing
-        ? editBudgets(ctx, repo, categories, transactions, () => { state.editing = false; void draw(); })
-        : view(ctx, repo, state, transactions, categories, draw));
+        ? editBudgets(cx, repo, categories, allTx.filter((t) => (curOf.get(t.accountId) ?? base) === base), () => { state.editing = false; void draw(); })
+        : view(cx, repo, state, transactions, cats, draw, { currencies, base }));
     };
     await draw();
   },
@@ -46,8 +56,9 @@ function monthLabel(month: string): string {
 
 function view(
   ctx: AppContext, repo: StatementsRepo,
-  state: { month: string; open: string | null; editing: boolean },
+  state: { month: string; open: string | null; editing: boolean; currency: string },
   transactions: Transaction[], categories: Category[], redraw: () => Promise<void>,
+  cur: { currencies: string[]; base: string },
 ): HTMLElement {
   const s = summarizeMonth({ month: state.month, transactions, categories, today: todayLocal(), uncategorizedId: UNCATEGORIZED_ID });
   const wrap = h('div', { class: 'st-wrap' });
@@ -58,6 +69,14 @@ function view(
   next.addEventListener('click', () => { state.month = shiftMonth(state.month, 1); state.open = null; void redraw(); });
   const edit = h('button', { type: 'button' }, 'Edit budgets');
   edit.addEventListener('click', () => { state.editing = true; void redraw(); });
+  if (cur.currencies.length > 1) {
+    const curSel = h('select', { 'aria-label': 'Currency' }, ...cur.currencies.map((c) => h('option', { value: c, selected: c === state.currency }, c)));
+    curSel.addEventListener('change', () => { state.currency = curSel.value; state.open = null; void redraw(); });
+    wrap.append(h('div', { class: 'st-row' }, h('span', { class: 'st-muted' }, 'Accounts in'), curSel));
+    if (state.currency !== cur.base) {
+      wrap.append(h('p', { class: 'st-muted' }, `Budgets are set in ${cur.base}, so ${state.currency} spending is shown without budget limits.`));
+    }
+  }
   const imp = h('button', { type: 'button' }, 'Import statement');
   imp.addEventListener('click', () => ctx.go('import'));
   wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp));

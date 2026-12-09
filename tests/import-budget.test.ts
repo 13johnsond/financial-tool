@@ -74,6 +74,59 @@ describe('PDF fixtures (real pdf.js extraction)', () => {
   });
 });
 
+describe('Spanish and Mexican statements (real pdf.js extraction)', () => {
+  const rows = (p: Awaited<ReturnType<typeof parseStatement>>) => p.transactions.map((t) => [t.date, t.amount]);
+  it('Spain, current account: day/month dates, 1.234,56 amounts, accents', async () => {
+    const p = parseStatement(await load('es_cuenta.pdf'));
+    expect(p).toMatchObject({ kind: 'bank', region: 'es', currency: 'EUR', periodStart: '2026-11-01', periodEnd: '2026-11-30' });
+    expect(p.reconciliation).toMatchObject({ opening: 250000, closing: 350275, ok: true });
+    expect(rows(p)).toEqual([['2026-11-01', -95000], ['2026-11-03', 210000], ['2026-11-05', -6235], ['2026-11-13', -8790],
+      ['2026-11-14', -2500], ['2026-11-21', 4000], ['2026-11-28', -1200]]);
+    expect(p.transactions[1]!.description).toBe('Nómina ACME España SL');
+  });
+  it('Spain, credit card: "05 nov" dates and sections', async () => {
+    const p = parseStatement(await load('es_tarjeta.pdf'));
+    expect(p).toMatchObject({ kind: 'credit-card', region: 'es', periodEnd: '2026-12-14' });
+    expect(p.reconciliation?.ok).toBe(true);
+    expect(rows(p)).toEqual([['2026-11-20', 30000], ['2026-11-05', -4510], ['2026-11-12', -12999], ['2026-11-18', -2350], ['2026-12-02', -1399]]);
+  });
+  it('Mexico, checking: Cargos/Abonos columns, 05/NOV dates, pesos', async () => {
+    const p = parseStatement(await load('mx_cheques.pdf'));
+    expect(p).toMatchObject({ kind: 'bank', region: 'mx', currency: 'MXN', periodEnd: '2026-11-30' });
+    expect(p.reconciliation).toMatchObject({ opening: 1000000, closing: 2057950, ok: true });
+    expect(p.transactions.every((t) => t.signBasis === 'column')).toBe(true);
+    expect(rows(p)[0]).toEqual(['2026-11-02', 1850000]);
+  });
+  it('Mexico, credit card: 16-nov-2026 dates, ignores the payment due date', async () => {
+    const p = parseStatement(await load('mx_tarjeta.pdf'));
+    expect(p).toMatchObject({ kind: 'credit-card', region: 'mx', periodEnd: '2026-12-14' });
+    expect(p.reconciliation?.ok).toBe(true);
+    expect(rows(p)).toEqual([['2026-12-05', 200000], ['2026-11-16', -123450], ['2026-11-22', -8900], ['2026-12-01', -34500], ['2026-12-10', -21500]]);
+  });
+  it('US statements are still read as US', async () => {
+    expect(parseStatement(await load('checking.pdf'))).toMatchObject({ region: 'us', currency: 'USD' });
+  });
+});
+
+describe('formats on text lines', () => {
+  it('day/month vs month/day from the numbers themselves', () => {
+    const us = parseStatement(lines('Credit Limit', 'Closing Date 03/31/2026', '03/02 THING 10.00'));
+    expect(us.transactions[0]!.date).toBe('2026-03-02');
+    const forced = parseStatement(lines('Credit Limit', 'Closing Date 31/03/2026', '03/02 THING 10.00'), { region: 'mx' });
+    expect(forced.transactions[0]!.date).toBe('2026-02-03');
+    const auto = parseStatement(lines('Saldo anterior 0,00', 'Periodo 01/03/2026 - 31/03/2026', '25/03 Compra 10,00', '03/02 Otra 1.000,50'));
+    expect(auto.format).toEqual({ dateOrder: 'dmy', decimal: ',' });
+    expect(auto.transactions.map((t) => [t.date, Math.abs(t.amount)])).toEqual([['2026-03-25', 1000], ['2026-02-03', 100050]]);
+  });
+  it('parses euro and peso amount styles', () => {
+    expect(parseMoney('1.234,56 €', ',')).toMatchObject({ cents: 123456, negativeMarker: false });
+    expect(parseMoney('-45,10', ',')).toMatchObject({ cents: 4510, negativeMarker: true });
+    expect(parseMoney('+2.100,00', ',')).toMatchObject({ cents: 210000, creditMarker: true });
+    expect(parseMoney('-$2,000.00')).toMatchObject({ cents: 200000, negativeMarker: true });
+    expect(parseMoney('$1,234.50 MXN')).toMatchObject({ cents: 123450, negativeMarker: false });
+  });
+});
+
 describe('parseStatement on text lines', () => {
   it('puts December purchases on a January statement in the previous year', () => {
     const p = parseStatement(lines(
@@ -126,6 +179,19 @@ describe('categorize', () => {
     expect(many.changed.map((t) => t.id)).toEqual(['1', '2']);
     expect(many.rule).toMatchObject({ match: 'costco whse', categoryId: 'cat-shopping' });
     expect(categorize('COSTCO WHSE #77', -5, [many.rule!]).categoryId).toBe('cat-shopping');
+  });
+});
+
+describe('Spanish and Mexican categories', () => {
+  it('knows common merchants and wording, ignoring accents', () => {
+    const cases: [string, number, string][] = [
+      ['Nómina ACME España SL', 1, 'cat-income'], ['Compra tarj. MERCADONA VALENCIA', -1, 'cat-groceries'],
+      ['Recibo alquiler piso', -1, 'cat-rent'], ['Comisión mantenimiento', -1, 'cat-fees'], ['Recibo Iberdrola', -1, 'cat-utilities'],
+      ['SPEI RECIBIDO NOMINA', 1, 'cat-income'], ['OXXO GAS PEMEX 4421', -1, 'cat-transport'], ['TELCEL PAGO RECURRENTE', -1, 'cat-phone-internet'],
+      ['CFE SUMINISTRADOR', -1, 'cat-utilities'], ['SORIANA HIPER 233', -1, 'cat-groceries'], ['TRASPASO A TARJETA', -1, 'cat-transfer'],
+      ['RAPPI RESTAURANTE', -1, 'cat-dining'], ['DECLARACION RENTA AEAT', -1, 'cat-other'],
+    ];
+    for (const [d, a, c] of cases) expect([d, categorize(d, a, []).categoryId]).toEqual([d, c]);
   });
 });
 

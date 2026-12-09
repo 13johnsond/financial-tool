@@ -2,6 +2,12 @@
  * Turn the text lines of a bank or credit card statement into transactions.
  * Runs entirely on the device. Pure functions, no network, no storage.
  *
+ * Supports US, Spanish and Mexican statements:
+ *  - US:     dates month/day (11/03 = Nov 3), amounts 1,234.56, English labels.
+ *  - Spain:  dates day/month (03/11 = 3 Nov), amounts 1.234,56 (often with €), Spanish labels.
+ *  - Mexico: dates day/month, amounts 1,234.56 (with $), Spanish labels.
+ * The format is detected automatically and can be forced by the caller.
+ *
  * Statements differ a lot between banks, so this is heuristic. Every transaction gets a
  * confidence level and the whole statement gets a reconciliation check (opening balance +
  * transactions = closing balance) so the user can see when something was missed.
@@ -10,6 +16,21 @@ import type { Cents, ISODate } from '../../lib/types';
 import type { TextLine } from './extractText';
 
 export type StatementKind = 'credit-card' | 'bank' | 'unknown';
+
+export type StatementRegion = 'us' | 'es' | 'mx';
+
+export interface NumberFormat {
+  /** Order of numeric dates. */
+  dateOrder: 'mdy' | 'dmy';
+  /** Decimal separator in amounts. */
+  decimal: '.' | ',';
+}
+
+export const REGION_FORMATS: Record<StatementRegion, NumberFormat> = {
+  us: { dateOrder: 'mdy', decimal: '.' },
+  es: { dateOrder: 'dmy', decimal: ',' },
+  mx: { dateOrder: 'dmy', decimal: '.' },
+};
 
 export interface ParsedTransaction {
   date: ISODate;
@@ -30,13 +51,18 @@ export interface Reconciliation {
   expectedNet: Cents;
   /** Sum of the parsed transactions. */
   parsedNet: Cents;
-  /** expectedNet - parsedNet. 0 means every dollar is accounted for. */
+  /** expectedNet - parsedNet. 0 means every cent is accounted for. */
   difference: Cents;
   ok: boolean;
 }
 
 export interface ParsedStatement {
   kind: StatementKind;
+  format: NumberFormat;
+  /** Best guess of the statement's region, from its language and number format. */
+  region: StatementRegion;
+  /** Currency printed on the statement if we could tell (USD, EUR, MXN). */
+  currency?: string;
   periodStart?: ISODate;
   periodEnd?: ISODate;
   transactions: ParsedTransaction[];
@@ -44,39 +70,57 @@ export interface ParsedStatement {
   warnings: string[];
 }
 
+/** Lowercase and strip accents so "Depósitos" matches "depositos". */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
 // ---------------------------------------------------------------- amounts
 
-// Money must have cents (".dd") so that dates, reference numbers and zip codes are not read as money.
-const AMOUNT_SRC = String.raw`(?:-\s?)?\(?-?\$?\s?\d{1,3}(?:,\d{3})*\.\d{2}\)?(?:\s?(?:CR|DR|-))?`;
-const AMOUNT_AT_END = new RegExp(String.raw`(?:^|\s)(${AMOUNT_SRC})\s*$`, 'i');
+const CUR_PREFIX = String.raw`(?:\$|€|US\$|MX\$|USD|EUR|MXN)?`;
+const CUR_SUFFIX = String.raw`(?:\s?(?:€|EUR|USD|MXN|M\.?N\.?))?`;
+
+function numberSrc(decimal: '.' | ','): string {
+  // Money must have cents so that dates, reference numbers and zip codes are not read as money.
+  return decimal === '.'
+    ? String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}`
+    : String.raw`(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}`;
+}
+
+function amountSrc(decimal: '.' | ','): string {
+  const n = numberSrc(decimal);
+  return String.raw`(?:[-+]\s?)?\(?[-+]?${CUR_PREFIX}\s?[-+]?${n}\)?${CUR_SUFFIX}(?:\s?(?:CR|DR|-|\+))?`;
+}
 
 export interface MoneyToken {
   cents: Cents; // always >= 0
   negativeMarker: boolean; // leading/trailing minus or parentheses
-  creditMarker: boolean; // "CR" suffix
+  creditMarker: boolean; // "CR" suffix or explicit "+"
   debitMarker: boolean; // "DR" suffix
 }
 
-export function parseMoney(token: string): MoneyToken | null {
+export function parseMoney(token: string, decimal: '.' | ',' = '.'): MoneyToken | null {
   const t = token.trim();
-  const m = t.match(/(\d{1,3}(?:,\d{3})*)\.(\d{2})/);
+  const m = t.match(new RegExp(decimal === '.' ? String.raw`(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})` : String.raw`(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})`));
   if (!m) return null;
-  const dollars = Number(m[1]!.replace(/,/g, ''));
+  const dollars = Number(m[1]!.replace(/[.,]/g, ''));
   const cents = dollars * 100 + Number(m[2]);
+  const core = t.replace(/\s?(CR|DR)$/i, '').replace(/\s?(€|EUR|USD|MXN|M\.?N\.?)$/i, '');
   return {
     cents,
-    negativeMarker: /^-|^\(.*\)$|^\(|\)$|-$|\$-|-\$/.test(t.replace(/\s?(CR|DR)$/i, '')),
-    creditMarker: /CR$/i.test(t),
+    negativeMarker: /^-|^\(.*\)$|^\(|\)$|-$|\$\s?-|-\s?\$|^[A-Z€$]{1,3}\s?-/.test(core),
+    creditMarker: /CR$/i.test(t) || /^\+|\+$/.test(core),
     debitMarker: /DR$/i.test(t),
   };
 }
 
 /** Split trailing money columns off a line: "COFFEE  4.50  1,203.11" -> rest + [4.50, 1203.11]. */
-function splitTrailingAmounts(text: string): { rest: string; amounts: string[] } {
+function splitTrailingAmounts(text: string, decimal: '.' | ','): { rest: string; amounts: string[] } {
+  const re = new RegExp(String.raw`(?:^|\s)(${amountSrc(decimal)})\s*$`, 'i');
   let rest = text;
   const amounts: string[] = [];
   for (let i = 0; i < 4; i++) {
-    const m = rest.match(AMOUNT_AT_END);
+    const m = rest.match(re);
     if (!m) break;
     amounts.unshift(m[1]!.trim());
     rest = rest.slice(0, m.index).replace(/\s+$/, '');
@@ -86,42 +130,50 @@ function splitTrailingAmounts(text: string): { rest: string; amounts: string[] }
 
 // ---------------------------------------------------------------- dates
 
+// English and Spanish month names (folded, no accents). No abbreviation means different months in the two languages.
 const MONTHS: Record<string, number> = {
-  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+  jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7,
+  aug: 8, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dec: 12, dic: 12,
 };
-const MON = String.raw`(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?`;
+const MON = String.raw`(?:jan|ene|feb|mar|apr|abr|may|jun|jul|aug|ago|sept?|set|oct|nov|dec|dic)[a-z]*\.?`;
+
+function monthNumber(word: string): number | undefined {
+  return MONTHS[fold(word).replace(/\./g, '').slice(0, 3)];
+}
 
 interface LooseDate { y?: number; m: number; d: number }
 
-// A date at the very start of a line, optionally followed by a second (posting) date.
+// A date at the very start of a line (run on folded text so Spanish accents are gone).
 const LEADING_DATE = new RegExp(
   String.raw`^\s*(` +
     String.raw`\d{4}-\d{2}-\d{2}` + '|' +
-    String.raw`\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?` + '|' +
-    String.raw`${MON}\s+\d{1,2}(?:,?\s+\d{4})?` + '|' +
-    String.raw`\d{1,2}\s+${MON}(?:\s+\d{4})?` +
+    String.raw`\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?` + '|' +
+    String.raw`\d{1,2}(?:\s+de)?[\s/-]+${MON}(?:(?:\s+de)?[\s/-]+\d{2,4})?` + '|' +
+    String.raw`${MON}\s+\d{1,2}(?:,?\s+\d{4})?` +
     String.raw`)(?=\s|$)`,
   'i',
 );
 
-function parseLooseDate(s: string): LooseDate | null {
+function parseLooseDate(raw: string, order: 'mdy' | 'dmy'): LooseDate | null {
+  const s = fold(raw).replace(/,/g, '').replace(/\s+/g, ' ').trim();
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (m) return { y: +m[1]!, m: +m[2]!, d: +m[3]! };
-  m = s.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+  if (m) return valid({ y: +m[1]!, m: +m[2]!, d: +m[3]! });
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/);
   if (m) {
-    // GUESS: US order (month/day). Day-first statements (UK/EU) are not handled yet.
     const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : undefined;
-    return valid({ y, m: +m[1]!, d: +m[2]! });
+    const a = +m[1]!, b = +m[2]!;
+    return valid(order === 'mdy' ? { y, m: a, d: b } : { y, m: b, d: a });
   }
-  m = s.match(/^([A-Za-z]+)\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/);
+  m = s.match(/^(\d{1,2})(?: de)?[ /-]+([a-z]+\.?)(?:(?: de)?[ /-]+(\d{2,4}))?$/);
   if (m) {
-    const mon = MONTHS[m[1]!.slice(0, 4).toLowerCase()] ?? MONTHS[m[1]!.slice(0, 3).toLowerCase()];
+    const mon = monthNumber(m[2]!);
+    const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : undefined;
+    if (mon) return valid({ y, m: mon, d: +m[1]! });
+  }
+  m = s.match(/^([a-z]+)\.? (\d{1,2})(?: (\d{4}))?$/);
+  if (m) {
+    const mon = monthNumber(m[1]!);
     if (mon) return valid({ y: m[3] ? +m[3] : undefined, m: mon, d: +m[2]! });
-  }
-  m = s.match(/^(\d{1,2})\s+([A-Za-z]+)\.?(?:\s+(\d{4}))?$/);
-  if (m) {
-    const mon = MONTHS[m[2]!.slice(0, 3).toLowerCase()];
-    if (mon) return valid({ y: m[3] ? +m[3] : undefined, m: mon, d: +m[1]! });
   }
   return null;
 }
@@ -143,21 +195,21 @@ function resolveYear(d: LooseDate, periodEnd?: ISODate): ISODate {
   return iso(d.m > endM ? endY - 1 : endY, d.m, d.d);
 }
 
-// Full dates anywhere in a line (used for finding the statement period).
+// Full dates (with a year) anywhere in a folded line, for finding the statement period.
 const FULL_DATE_ANYWHERE = new RegExp(
-  String.raw`\b(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4}|${MON}\s+\d{1,2},?\s+\d{4})\b`,
+  String.raw`(\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}(?:\s+de)?[\s/-]+${MON}(?:\s+de)?[\s/-]+\d{4}|${MON}\s+\d{1,2},?\s+\d{4})`,
   'gi',
 );
 
-function findPeriod(lines: TextLine[]): { start?: ISODate; end?: ISODate } {
-  const head = lines.filter((l) => l.page === 1).map((l) => l.text);
-  const periodLine = head.find((t) =>
-    /(statement|billing)\s+(period|cycle|dates?)|opening\/closing|closing date|period ending|through|\bto\b.*\d{4}/i.test(t) &&
-    (t.match(FULL_DATE_ANYWHERE)?.length ?? 0) >= 1,
-  );
+function findPeriod(lines: TextLine[], order: 'mdy' | 'dmy'): { start?: ISODate; end?: ISODate } {
+  // Drop payment due dates: they come after the period and would be mistaken for its end.
+  const head = lines.filter((l) => l.page === 1).map((l) =>
+    fold(l.text).replace(/(fecha limite de pago|limite de pago|payment due date|due date|vencimiento|pagar antes de)[:\s]*[^\s]+(\s+(de\s+)?[a-z]+\.?(\s+de)?\s+\d{4})?/g, ' '));
+  const PERIOD_WORDS = /(statement|billing)\s+(period|cycle|dates?)|opening\/closing|closing date|period ending|through|\bto\b.*\d{4}|periodo|fecha de corte|\bdel\b.*\bal\b|extracto|liquidacion/;
+  const periodLine = head.find((t) => PERIOD_WORDS.test(t) && (t.match(FULL_DATE_ANYWHERE)?.length ?? 0) >= 1);
   const pick = (t: string) =>
     (t.match(FULL_DATE_ANYWHERE) ?? [])
-      .map((s) => parseLooseDate(s.replace(/,/g, '').replace(/\s+/g, ' ')))
+      .map((s) => parseLooseDate(s, order))
       .filter((d): d is LooseDate => !!d && !!d.y)
       .map((d) => iso(d.y!, d.m, d.d))
       .sort();
@@ -167,25 +219,61 @@ function findPeriod(lines: TextLine[]): { start?: ISODate; end?: ISODate } {
   return { start: fromPeriod.length > 1 ? dates[0] : undefined, end: dates[dates.length - 1] };
 }
 
-// ---------------------------------------------------------------- statement kind and sections
+// ---------------------------------------------------------------- format, region, kind
+
+const SPANISH_WORDS = /\b(saldo|fecha|concepto|movimientos?|cargos?|abonos?|depositos?|retiros?|importe|cuenta|periodo|tarjeta|pago minimo|comision(es)?)\b/g;
+
+/** Work out date order and decimal separator from the text itself. */
+export function detectFormat(lines: TextLine[]): { format: NumberFormat; region: StatementRegion; currency?: string } {
+  const all = fold(lines.map((l) => l.text).join('\n'));
+  const commaDec = (all.match(/\d,\d{2}(?![\d,.])/g) ?? []).length;
+  const dotDec = (all.match(/\d\.\d{2}(?![\d,.])/g) ?? []).length;
+  const decimal: '.' | ',' = commaDec > dotDec ? ',' : '.';
+  const spanish = (all.match(SPANISH_WORDS) ?? []).length >= 3;
+
+  // Numeric evidence beats language: 25/11 can only be day/month, 11/25 only month/day.
+  let dayFirst = 0, monthFirst = 0;
+  for (const l of lines) {
+    const m = l.text.match(/^\s*(\d{1,2})[/.-](\d{1,2})\b/);
+    if (!m) continue;
+    if (+m[1]! > 12 && +m[2]! <= 12) dayFirst++;
+    if (+m[2]! > 12 && +m[1]! <= 12) monthFirst++;
+  }
+  const dateOrder: 'mdy' | 'dmy' = dayFirst > monthFirst ? 'dmy' : monthFirst > dayFirst ? 'mdy' : spanish || decimal === ',' ? 'dmy' : 'mdy';
+
+  let currency: string | undefined;
+  if (/€|\beur\b|euros?\b/.test(all)) currency = 'EUR';
+  else if (/\bmxn\b|\bm\.?n\.?\b|pesos/.test(all)) currency = 'MXN';
+  else if (/\busd\b/.test(all)) currency = 'USD';
+
+  const region: StatementRegion = decimal === ',' || currency === 'EUR' ? 'es' : spanish || dateOrder === 'dmy' || currency === 'MXN' ? 'mx' : 'us';
+  if (!currency && region === 'us') currency = 'USD';
+  if (!currency && region === 'mx') currency = 'MXN';
+  return { format: { dateOrder, decimal }, region, currency };
+}
 
 function detectKind(lines: TextLine[]): StatementKind {
-  const all = lines.map((l) => l.text).join('\n');
-  const card = (all.match(/credit limit|minimum payment|payment due date|new balance|available credit|purchases|cash advance/gi) ?? []).length;
-  const bank = (all.match(/checking|savings|beginning balance|ending balance|deposits|withdrawals|available balance|routing/gi) ?? []).length;
-  if (card === 0 && bank === 0) return 'unknown';
+  const all = fold(lines.map((l) => l.text).join('\n'));
+  const card = (all.match(/credit limit|minimum payment|payment due date|new balance|available credit|cash advance|limite de credito|pago minimo|fecha limite de pago|credito disponible|tarjeta de credito|pago para no generar intereses/g) ?? []).length;
+  const bank = (all.match(/checking|savings|beginning balance|ending balance|available balance|routing|cuenta corriente|cuenta de cheques|cuenta de ahorros?|cuenta nomina|saldo inicial|saldo medio|saldo promedio|\biban\b|\bclabe\b/g) ?? []).length;
+  if (card === 0 && bank === 0) {
+    // Weaker hints.
+    if (/purchases|compras/.test(all)) return 'credit-card';
+    if (/deposits|withdrawals|depositos|retiros|reintegros/.test(all)) return 'bank';
+    return 'unknown';
+  }
   return card >= bank ? 'credit-card' : 'bank';
 }
 
 type Direction = 'in' | 'out' | null;
 
-const SECTION_IN = /^(deposits?|deposits and (other )?(additions|credits)|additions|credits|other credits|payments(,)? (and|&) (other )?credits|payments|refunds|interest (paid|earned))\b/i;
-const SECTION_OUT = /^(withdrawals?|withdrawals and (other )?(debits|subtractions)|debits|other debits|electronic withdrawals|checks( paid)?|atm (and|&) debit card (withdrawals|purchases)|card purchases|purchases( and adjustments)?|purchases,? (balance transfers|cash advances).*|fees( charged)?|interest charged|service fees)\b/i;
+const SECTION_IN = /^(deposits?|deposits and (other )?(additions|credits)|additions|credits|other credits|payments(,)? (and|&) (other )?credits|payments|refunds|interest (paid|earned)|abonos|depositos( y abonos)?|ingresos|pagos( y abonos)?|pagos y otros creditos|bonificaciones|devoluciones)\b/;
+const SECTION_OUT = /^(withdrawals?|withdrawals and (other )?(debits|subtractions)|debits|other debits|electronic withdrawals|checks( paid)?|atm (and|&) debit card (withdrawals|purchases)|card purchases|purchases( and adjustments)?|purchases,? (balance transfers|cash advances).*|fees( charged)?|interest charged|service fees|cargos|retiros( y cargos)?|compras( y cargos)?|comisiones( cobradas)?|intereses( cobrados| y comisiones)?|reintegros|adeudos)\b/;
 
-function sectionDirection(text: string): Direction {
-  const t = text.trim();
+function sectionDirection(text: string, decimal: '.' | ','): Direction {
+  const t = fold(text.trim());
   if (t.length > 70) return null;
-  if (splitTrailingAmounts(t).amounts.length > 0 && !/^total/i.test(t)) return null;
+  if (splitTrailingAmounts(t, decimal).amounts.length > 0) return null;
   if (SECTION_IN.test(t)) return 'in';
   if (SECTION_OUT.test(t)) return 'out';
   return null;
@@ -195,20 +283,20 @@ function sectionDirection(text: string): Direction {
 type ColumnRole = 'out' | 'in' | 'amount' | 'balance';
 
 function detectColumns(line: TextLine): { role: ColumnRole; x: number }[] | null {
-  if (!/\b(date)\b/i.test(line.text) && !/description|transaction|details/i.test(line.text)) return null;
+  const lt = fold(line.text);
+  if (!/\b(date|fecha|f\. ?valor|f\. ?oper)\b/.test(lt) && !/description|transaction|details|concepto|descripcion|movimiento/.test(lt)) return null;
   const cols: { role: ColumnRole; x: number }[] = [];
   for (const c of line.cells) {
-    const t = c.text.toLowerCase();
-    if (/^(withdrawals?|debits?|money out|paid out|charges?)(\s*\(-\))?$|withdrawals?\/debits|debits?\/withdrawals?/.test(t)) cols.push({ role: 'out', x: c.x });
-    else if (/^(deposits?|credits?|money in|paid in)(\s*\(\+\))?$|deposits?\/credits|credits?\/deposits?|additions/.test(t)) cols.push({ role: 'in', x: c.x });
-    else if (/^(running |daily |ending )?balance$/.test(t)) cols.push({ role: 'balance', x: c.x });
-    else if (/^amount(\s*\(\$\))?$/.test(t)) cols.push({ role: 'amount', x: c.x });
+    const t = fold(c.text).replace(/\s*\([+-]\)\s*$/, '').trim();
+    if (/^(withdrawals?|debits?|money out|paid out|charges?|cargos?|retiros?|debe|reintegros?|adeudos?)$|withdrawals?\/debits|debits?\/withdrawals?|retiros? ?\/ ?cargos?|cargos? ?\/ ?retiros?/.test(t)) cols.push({ role: 'out', x: c.x });
+    else if (/^(deposits?|credits?|money in|paid in|abonos?|depositos?|haber|ingresos?)$|deposits?\/credits|credits?\/deposits?|additions|depositos? ?\/ ?abonos?|abonos? ?\/ ?depositos?/.test(t)) cols.push({ role: 'in', x: c.x });
+    else if (/^(running |daily |ending )?balance$|^saldo( final| disponible)?$/.test(t)) cols.push({ role: 'balance', x: c.x });
+    else if (/^(amount|importe|monto|cantidad)(\s*\(\$\)|\s*\(?(eur|€|mxn)\)?)?$/.test(t)) cols.push({ role: 'amount', x: c.x });
   }
   return cols.length >= 2 || cols.some((c) => c.role !== 'amount') ? cols : null;
 }
 
 function nearestColumn(cols: { role: ColumnRole; x: number }[], x: number): ColumnRole {
-  // Money is usually right-aligned under its header, so compare against the header's span.
   let best = cols[0]!;
   let bestD = Infinity;
   for (const c of cols) {
@@ -218,23 +306,31 @@ function nearestColumn(cols: { role: ColumnRole; x: number }[], x: number): Colu
   return best.role;
 }
 
-// ---------------------------------------------------------------- lines we must not treat as transactions
+// ---------------------------------------------------------------- lines we must not treat as transactions (folded text)
 
-const NOT_A_TRANSACTION = /^(total|subtotal|(beginning|ending|opening|closing|previous|new|daily|average|statement) balance|balance (forward|brought|carried)|minimum payment|payment due|credit limit|available credit|page \d)/i;
+const NOT_A_TRANSACTION = /^(total|subtotal|suma|(beginning|ending|opening|closing|previous|new|daily|average|statement) balance|balance (forward|brought|carried)|minimum payment|payment due|credit limit|available credit|page \d|saldo|pago minimo|limite de credito|credito disponible|pagina \d)/;
 
 const BALANCE_LABELS: { re: RegExp; which: 'opening' | 'closing' }[] = [
-  { re: /^(previous|beginning|opening|starting) balance\b/i, which: 'opening' },
-  { re: /^balance (forward|brought forward|last statement)\b/i, which: 'opening' },
-  { re: /^(new|ending|closing) balance\b/i, which: 'closing' },
-  { re: /^balance (this statement|carried forward)\b/i, which: 'closing' },
+  { re: /^(previous|beginning|opening|starting) balance\b/, which: 'opening' },
+  { re: /^balance (forward|brought forward|last statement)\b/, which: 'opening' },
+  { re: /^saldo (anterior|inicial|al inicio( del periodo)?|de apertura)\b/, which: 'opening' },
+  { re: /^(new|ending|closing) balance\b/, which: 'closing' },
+  { re: /^balance (this statement|carried forward)\b/, which: 'closing' },
+  { re: /^(saldo (final|actual|al corte|a la fecha|al cierre)|nuevo saldo)\b/, which: 'closing' },
 ];
 
 // ---------------------------------------------------------------- main
 
-export function parseStatement(lines: TextLine[]): ParsedStatement {
+export function parseStatement(lines: TextLine[], opts: { region?: StatementRegion } = {}): ParsedStatement {
   const warnings: string[] = [];
+  const detected = detectFormat(lines);
+  const region = opts.region ?? detected.region;
+  const format = opts.region ? REGION_FORMATS[opts.region] : detected.format;
+  const currency = opts.region ? ({ us: 'USD', es: 'EUR', mx: 'MXN' } as const)[opts.region] : detected.currency;
+  const dec = format.decimal;
+  const amountExact = new RegExp(`^${amountSrc(dec)}$`, 'i');
   const kind = detectKind(lines);
-  const period = findPeriod(lines);
+  const period = findPeriod(lines, format.dateOrder);
   if (!period.end) warnings.push('Could not find the statement dates, so years on transactions are a guess. Please check them.');
 
   let section: Direction = null;
@@ -248,15 +344,16 @@ export function parseStatement(lines: TextLine[]): ParsedStatement {
   for (const line of lines) {
     const text = line.text.trim();
     if (!text) continue;
+    const folded = fold(text);
 
     // Opening/closing balances (may appear anywhere, often in a summary box).
-    const stripped = text.replace(LEADING_DATE, '').trim();
+    const strippedFolded = folded.replace(LEADING_DATE, '').trim();
     for (const b of BALANCE_LABELS) {
-      if (b.re.test(stripped)) {
-        const amts = splitTrailingAmounts(stripped).amounts;
-        const tok = amts.length ? parseMoney(amts[amts.length - 1]!) : null;
+      if (b.re.test(strippedFolded)) {
+        const amts = splitTrailingAmounts(text.replace(LEADING_DATE, '').trim(), dec).amounts;
+        const tok = amts.length ? parseMoney(amts[amts.length - 1]!, dec) : null;
         if (tok) {
-          const v = tok.negativeMarker || tok.creditMarker ? -tok.cents : tok.cents;
+          const v = tok.negativeMarker || (tok.creditMarker && !/^\+/.test(amts[amts.length - 1]!)) ? -tok.cents : tok.cents;
           if (b.which === 'opening' && opening === undefined) { opening = v; lastBalance = v; }
           if (b.which === 'closing' && closing === undefined) closing = v;
         }
@@ -265,44 +362,45 @@ export function parseStatement(lines: TextLine[]): ParsedStatement {
 
     const cols = detectColumns(line);
     if (cols) { columns = cols; prev = null; continue; }
-    const sec = sectionDirection(text);
+    const sec = sectionDirection(text, dec);
     if (sec) { section = sec; prev = null; continue; }
 
-    const dm = text.match(LEADING_DATE);
-    const { rest, amounts } = splitTrailingAmounts(text);
+    const dm = folded.match(LEADING_DATE);
+    const { rest, amounts } = splitTrailingAmounts(text, dec);
 
     if (!dm || amounts.length === 0) {
       // Possible wrapped description line right under a transaction.
       if (prev && !dm && amounts.length === 0 && prev.line.page === line.page &&
-          Math.abs(prev.line.y - line.y) < 16 && text.length < 60 && !NOT_A_TRANSACTION.test(text) &&
-          !/^(page|continued|account|member fdic)/i.test(text)) {
+          Math.abs(prev.line.y - line.y) < 16 && text.length < 60 && !NOT_A_TRANSACTION.test(folded) &&
+          !/^(page|continued|account|member fdic|pagina|continua|cuenta)/.test(folded)) {
         prev.tx.description = `${prev.tx.description} ${text}`.trim();
       }
       prev = null;
       continue;
     }
 
+    // Folding only removes accents and changes case, so lengths line up with the original text.
     let afterDate = rest.slice(dm[0].length).trim();
-    // Skip a second (posting) date if present.
-    const second = afterDate.match(LEADING_DATE);
-    if (second && parseLooseDate(second[1]!.replace(/,/g, ''))) afterDate = afterDate.slice(second[0].length).trim();
+    // Skip a second (posting / value) date if present.
+    const second = fold(afterDate).match(LEADING_DATE);
+    if (second && parseLooseDate(second[1]!, format.dateOrder)) afterDate = afterDate.slice(second[0].length).trim();
     const description = afterDate.replace(/\s{2,}/g, ' ').trim();
-    if (!description || NOT_A_TRANSACTION.test(description)) { prev = null; continue; }
+    if (!description || NOT_A_TRANSACTION.test(fold(description))) { prev = null; continue; }
 
-    const loose = parseLooseDate(dm[1]!.replace(/,/g, '').replace(/\s+/g, ' '));
+    const loose = parseLooseDate(dm[1]!, format.dateOrder);
     if (!loose) { prev = null; continue; }
     const date = resolveYear(loose, period.end);
 
     // Work out which trailing number is the transaction and which (if any) is a running balance.
-    const tokens = amounts.map((a) => parseMoney(a)!).filter(Boolean);
+    const tokens = amounts.map((a) => parseMoney(a, dec)).filter((t): t is MoneyToken => !!t);
+    if (!tokens.length) { prev = null; continue; }
     let amountTok = tokens[0]!;
     let balanceTok: MoneyToken | undefined;
     let colRole: ColumnRole | undefined;
 
     if (columns && line.cells.length) {
-      // Match each money cell to the closest column header.
-      const moneyCells = line.cells.filter((c) => parseMoney(c.text) && new RegExp(`^${AMOUNT_SRC}$`, 'i').test(c.text));
-      const roles = moneyCells.map((c) => ({ role: nearestColumn(columns!, c.x), tok: parseMoney(c.text)! }));
+      const moneyCells = line.cells.filter((c) => amountExact.test(c.text));
+      const roles = moneyCells.map((c) => ({ role: nearestColumn(columns!, c.x), tok: parseMoney(c.text, dec)! }));
       const txCell = roles.find((r) => r.role !== 'balance');
       const balCell = roles.find((r) => r.role === 'balance');
       if (txCell) { amountTok = txCell.tok; colRole = txCell.role; }
@@ -319,7 +417,7 @@ export function parseStatement(lines: TextLine[]): ParsedStatement {
 
     if (colRole === 'out' || colRole === 'in') {
       sign = colRole === 'out' ? -1 : 1; signBasis = 'column';
-    } else if (bal !== undefined && lastBalance !== null && Math.abs(Math.abs(bal - lastBalance) - amountTok.cents) === 0) {
+    } else if (bal !== undefined && lastBalance !== null && Math.abs(bal - lastBalance) === amountTok.cents) {
       const delta = bal - lastBalance;
       sign = (kind === 'credit-card' ? -delta : delta) >= 0 ? 1 : -1; signBasis = 'balance';
     } else if (amountTok.creditMarker) {
@@ -374,5 +472,5 @@ export function parseStatement(lines: TextLine[]): ParsedStatement {
   if (out.length === 0) warnings.push('No transactions were recognized in this PDF.');
   if (out.some((t) => t.confidence === 'low')) warnings.push('Some amounts could be money in or money out. They are marked for you to check.');
 
-  return { kind, periodStart: period.start, periodEnd: period.end, transactions: out, reconciliation, warnings };
+  return { kind, format, region, currency, periodStart: period.start, periodEnd: period.end, transactions: out, reconciliation, warnings };
 }
