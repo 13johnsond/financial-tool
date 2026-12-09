@@ -4,6 +4,7 @@ import { CURRENCIES } from '../lib/currencies';
 import { computeTotals, monthlyIncome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { t, tn } from '../lib/i18n';
+import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
 
 export const homeView: FeatureModule = {
   id: 'home',
@@ -16,6 +17,24 @@ export const homeView: FeatureModule = {
     const tot = computeTotals(accounts, cur);
     const monthlyNet = incomes.filter((i) => i.currency === cur && i.basis === 'net').reduce((s, i) => s + monthlyIncome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
+    const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
+    const [remOn, firstUse, lastBackup, snoozed] = await Promise.all([
+      ctx.db.getSetting<boolean>('backupReminder', true), ctx.db.getSetting<string | null>('firstUseAt', null),
+      ctx.db.getSetting<string | null>('lastBackupAt', null), ctx.db.getSetting<string | null>('backupReminderSnoozedUntil', null)]);
+    const reminderCard = backupReminderDue({ now: Date.now(), hasData: accounts.length + incomes.length > 0, enabled: remOn,
+        firstUseAt: ts(firstUse), lastBackupAt: ts(lastBackup), snoozedUntil: ts(snoozed) })
+      ? h('section', { class: 'card tip backup-reminder' },
+          h('strong', {}, t('Time to save a backup')),
+          h('p', { class: 'small' }, lastBackup
+            ? t('Your last backup is more than a month old. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')
+            : t('You have not saved a backup yet. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn primary', onclick: () => ctx.go('settings') }, t('Save a backup')),
+            h('button', { class: 'btn', onclick: async (e: Event) => {
+              await ctx.db.setSetting('backupReminderSnoozedUntil', new Date(Date.now() + SNOOZE_MS).toISOString());
+              (e.target as HTMLElement).closest('section')?.remove();
+            } }, t('Remind me later'))))
+      : null;
     // First launch: pick the main currency up front. Not guessed from the region (people abroad often keep their home currency).
     const baseCurrencyPicker = () => {
       const sel = select('baseCurrency', CURRENCIES.map((c) => [c, c]), cur);
@@ -28,6 +47,7 @@ export const homeView: FeatureModule = {
     fill(root, 
       h('header', { class: 'page-head' }, h('h1', {}, t('Overview'))),
       installHint(),
+      reminderCard,
       accounts.length === 0
         ? h('section', { class: 'card welcome' },
             h('h2', {}, t('Welcome')),
