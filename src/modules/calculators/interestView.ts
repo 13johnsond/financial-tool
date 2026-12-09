@@ -1,11 +1,12 @@
 import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { interestForCycle, type AccrualMethod } from './engine';
+import { locale, t } from '../../lib/i18n';
 import { intInput, live, moneyValue, note, percentInput, readInt, readMoney, readPercent, stat } from './ui';
 
 export const interestView: FeatureModule = {
   id: 'card-interest',
-  title: 'Card interest',
+  get title() { return t('Card interest'); },
   icon: '💳',
   placement: 'more',
   async render(root, ctx) {
@@ -13,15 +14,15 @@ export const interestView: FeatureModule = {
     const cards = (await ctx.db.all('accounts')).filter((a) => a.type === 'credit_card' && !a.archived);
     const cur = settings.baseCurrency;
 
-    const pick = select('card', [['', 'Type my own numbers'], ...cards.map((c) => [c.id, c.name] as [string, string])], cards[0]?.id ?? '');
+    const pick = select('card', [['', t('Type my own numbers')], ...cards.map((c) => [c.id, c.name] as [string, string])], cards[0]?.id ?? '');
     const balance = moneyInput('balance', moneyValue(cards[0]?.balance));
     const apr = percentInput('apr', cards[0]?.apr, '24.99');
     const days = intInput('days', 30);
-    const method = select('method', [['averageDailyBalance', 'Average daily balance'], ['dailyCompound', 'Daily compounding']], 'averageDailyBalance');
+    const method = select('method', [['averageDailyBalance', t('Average daily balance')], ['dailyCompound', t('Daily compounding')]], 'averageDailyBalance');
     const purchase = moneyInput('purchase');
-    const purchaseDay = intInput('purchaseDay', undefined, 'Day #');
+    const purchaseDay = intInput('purchaseDay', undefined, t('Day #'));
     const payment = moneyInput('payment');
-    const paymentDay = intInput('paymentDay', undefined, 'Day #');
+    const paymentDay = intInput('paymentDay', undefined, t('Day #'));
     const grace = h('input', { type: 'checkbox', name: 'grace' });
     const out = h('section', { class: 'card' });
 
@@ -31,14 +32,14 @@ export const interestView: FeatureModule = {
     });
 
     const form = h('form', { class: 'form card', novalidate: true },
-      cards.length ? field('Card', pick) : null,
-      h('div', { class: 'row2' }, field('Balance at start of cycle', balance), field('APR %', apr)),
-      h('div', { class: 'row2' }, field('Days in billing cycle', days), field('Method', method, 'Your card agreement says which one.')),
-      h('p', { class: 'calc-section-title' }, 'During the cycle (optional)'),
-      h('div', { class: 'row2' }, field('New purchases', purchase), field('On day', purchaseDay)),
-      h('div', { class: 'row2' }, field('Payment', payment), field('On day', paymentDay)),
-      h('label', { class: 'switch' }, grace, h('span', {}, 'I paid last statement in full and will pay this one in full'),
-        h('small', { class: 'hint' }, 'Then the grace period applies and purchases are not charged interest.')),
+      cards.length ? field(t('Card'), pick) : null,
+      h('div', { class: 'row2' }, field(t('Balance at start of cycle'), balance), field(t('APR %'), apr)),
+      h('div', { class: 'row2' }, field(t('Days in billing cycle'), days), field(t('Method'), method, t('Your card agreement says which one.'))),
+      h('p', { class: 'calc-section-title' }, t('During the cycle (optional)')),
+      h('div', { class: 'row2' }, field(t('New purchases'), purchase), field(t('On day'), purchaseDay)),
+      h('div', { class: 'row2' }, field(t('Payment'), payment), field(t('On day'), paymentDay)),
+      h('label', { class: 'switch' }, grace, h('span', {}, t('I paid last statement in full and will pay this one in full')),
+        h('small', { class: 'hint' }, t('Then the grace period applies and purchases are not charged interest.'))),
     );
 
     const compute = () => {
@@ -46,7 +47,7 @@ export const interestView: FeatureModule = {
       const p = readMoney(purchase), pd = readInt(purchaseDay, 1, 62, 1);
       const pay = readMoney(payment), payd = readInt(paymentDay, 1, 62, 1);
       if (bal === null || rate === null || rate > 100 || d === null || p === null || pay === null || pd === null || payd === null) {
-        fill(out, h('p', { class: 'muted' }, 'Enter a balance and an APR to see the interest.'));
+        fill(out, h('p', { class: 'muted' }, t('Enter a balance and an APR to see the interest.')));
         return;
       }
       const txns = [];
@@ -55,15 +56,15 @@ export const interestView: FeatureModule = {
       const r = interestForCycle({ startingBalance: bal, apr: rate, cycleDays: d, transactions: txns, method: method.value as AccrualMethod, gracePeriodApplies: grace.checked });
       const yearly = interestForCycle({ startingBalance: bal, apr: rate, cycleDays: 30, method: method.value as AccrualMethod }).interest * 12;
       fill(out,
-        h('h2', {}, 'This cycle'),
+        h('h2', {}, t('This cycle')),
         h('div', { class: 'stats' },
-          stat('Interest charged', ctx.money(r.interest, cur), undefined, r.interest ? 'neg' : ''),
-          stat('Average daily balance', ctx.money(r.averageDailyBalance, cur)),
-          stat('New balance', ctx.money(r.endingBalance, cur))),
+          stat(t('Interest charged'), ctx.money(r.interest, cur), undefined, r.interest ? 'neg' : ''),
+          stat(t('Average daily balance'), ctx.money(r.averageDailyBalance, cur)),
+          stat(t('New balance'), ctx.money(r.endingBalance, cur))),
         h('ul', { class: 'calc-list', style: 'margin-top:12px' },
-          h('li', {}, h('span', {}, 'Daily rate'), h('strong', {}, `${(r.dailyPeriodicRate * 100).toFixed(5)}%`)),
-          h('li', {}, h('span', {}, 'If this balance sits for a year'), h('strong', { class: 'neg' }, `about ${ctx.money(yearly, cur)} in interest`))),
-        grace.checked ? note('No interest because the grace period applies. Carrying any balance past the due date ends it.') : null,
+          h('li', {}, h('span', {}, t('Daily rate')), h('strong', {}, `${(r.dailyPeriodicRate * 100).toLocaleString(locale(), { minimumFractionDigits: 5, maximumFractionDigits: 5 })}%`)),
+          h('li', {}, h('span', {}, t('If this balance sits for a year')), h('strong', { class: 'neg' }, t('about {amount} in interest', { amount: ctx.money(yearly, cur) })))),
+        grace.checked ? note(t('No interest because the grace period applies. Carrying any balance past the due date ends it.')) : null,
       );
     };
     live(form, compute);
@@ -71,8 +72,8 @@ export const interestView: FeatureModule = {
     compute();
 
     fill(root,
-      h('header', { class: 'page-head' }, h('h1', {}, 'Card interest')),
-      h('p', { class: 'muted' }, 'See how much interest a credit card charges in one billing cycle.'),
+      h('header', { class: 'page-head' }, h('h1', {}, t('Card interest'))),
+      h('p', { class: 'muted' }, t('See how much interest a credit card charges in one billing cycle.')),
       form, out);
   },
 };

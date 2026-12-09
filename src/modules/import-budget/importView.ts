@@ -10,11 +10,13 @@ import { PdfHasNoTextError } from './extractText';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
 import { h } from '../../lib/dom';
 import { newId } from '../../lib/id';
+import { t, tn } from '../../lib/i18n';
+import { localizeCategories } from './categoryNames';
 import './statements.css';
 
 export const importModule: FeatureModule = {
   id: 'import',
-  title: 'Import',
+  get title() { return t('Import'); },
   icon: '📄',
   placement: 'more',
   async render(root, ctx) {
@@ -29,31 +31,31 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   const wrap = h('div', { class: 'st-wrap' });
   root.append(wrap);
   wrap.append(
-    h('h2', {}, 'Import a statement'),
+    h('h2', {}, t('Import a statement')),
     h('p', { class: 'st-muted' },
-      'Your PDF is read on this device only. Nothing is uploaded. Download the statement PDF from your bank\'s website or app (scans and photos cannot be read yet).'),
+      t('Your PDF is read on this device only. Nothing is uploaded. Download the statement PDF from your bank\'s website or app (scans and photos cannot be read yet).')),
   );
   if (!accounts.length) {
-    wrap.append(h('div', { class: 'st-card' }, h('p', {}, 'Add an account first, so we know where these transactions belong.'),
-      h('button', { type: 'button', onclick: () => ctx.go('accounts') }, 'Add an account')));
+    wrap.append(h('div', { class: 'st-card' }, h('p', {}, t('Add an account first, so we know where these transactions belong.')),
+      h('button', { type: 'button', onclick: () => ctx.go('accounts') }, t('Add an account'))));
     return;
   }
-  const select = h('select', { 'aria-label': 'Account' },
+  const select = h('select', { 'aria-label': t('Account') },
     ...accounts.map((a) => h('option', { value: a.id }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''}`)));
   // Statement format. Auto works for most; forcing it helps when a statement has too few clues.
-  const formatSel = h('select', { 'aria-label': 'Statement format' },
-    h('option', { value: 'auto' }, 'Detect automatically'),
-    h('option', { value: 'us' }, 'United States (11/25/2026, 1,234.56)'),
+  const formatSel = h('select', { 'aria-label': t('Statement format') },
+    h('option', { value: 'auto' }, t('Detect automatically')),
+    h('option', { value: 'us' }, t('United States (11/25/2026, 1,234.56)')),
     h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
     h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
-  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Statement PDF' });
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': t('Statement PDF') });
   const status = h('p', { class: 'st-muted', role: 'status' });
   file.addEventListener('change', async () => {
     const files = [...(file.files ?? [])];
     if (!files.length) return;
     const account = accounts.find((a) => a.id === select.value)!;
     for (const f of files) {
-      status.textContent = `Reading ${f.name}…`;
+      status.textContent = t('Reading {file}…', { file: f.name });
       const region = formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
       const preview = await readAndPreview(f, account, repo, status, region);
       if (!preview) continue;
@@ -62,7 +64,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     }
     await renderPicker(root, ctx, repo);
   });
-  wrap.append(h('div', { class: 'st-card' }, h('label', {}, 'Account ', select), h('p', {}), h('label', {}, 'Format ', formatSel), h('p', {}), file, status));
+  wrap.append(h('div', { class: 'st-card' }, h('label', {}, `${t('Account')} `, select), h('p', {}), h('label', {}, `${t('Format')} `, formatSel), h('p', {}), file, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
 }
 
@@ -73,64 +75,64 @@ async function readAndPreview(f: File, account: Account, repo: StatementsRepo, s
       const lines = await readStatementFile(f, password);
       const parsed = parseStatement(lines, { region });
       if (parsed.currency && parsed.currency !== account.currency) {
-        parsed.warnings.unshift(`This statement looks like it is in ${parsed.currency}, but the account "${account.name}" is set to ${account.currency}. Check you picked the right account.`);
+        parsed.warnings.unshift(t('This statement looks like it is in {currency}, but the account “{account}” is set to {accountCurrency}. Check you picked the right account.', { currency: parsed.currency, account: account.name, accountCurrency: account.currency }));
       }
       const [existing, rules, categories] = await Promise.all([repo.transactions(), repo.rules(), ensureCategories(repo)]);
       return buildImport({ parsed, accountId: account.id, fileName: f.name, existing, rules, categories, newId });
     } catch (e) {
       if (e instanceof NeedsPasswordError) {
         // window.prompt is plain but works everywhere, including iOS home-screen apps.
-        const p = window.prompt(`${f.name} is password protected${e.wrong ? ' (that password did not work)' : ''}. Enter its password:`);
-        if (p === null) { status.textContent = `Skipped ${f.name}.`; return null; }
+        const p = window.prompt(e.wrong ? t('{file} is password protected (that password did not work). Enter its password:', { file: f.name }) : t('{file} is password protected. Enter its password:', { file: f.name }));
+        if (p === null) { status.textContent = t('Skipped {file}.', { file: f.name }); return null; }
         password = p;
         continue;
       }
-      status.textContent = e instanceof PdfHasNoTextError ? e.message : `Could not read ${f.name}. Is it a PDF statement?`;
+      status.textContent = e instanceof PdfHasNoTextError ? t('This PDF has no readable text. It is probably a scan or photo. Download the statement from your bank website as a PDF instead of scanning it.') : t('Could not read {file}. Is it a PDF statement?', { file: f.name });
       console.error(e);
       return null;
     }
   }
-  status.textContent = `Skipped ${f.name}: wrong password.`;
+  status.textContent = t('Skipped {file}: wrong password.', { file: f.name });
   return null;
 }
 
 /** Resolves true when saved, false when cancelled. */
 function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, account: Account, p: ImportPreview, more: boolean): Promise<boolean> {
   return new Promise(async (resolve) => {
-    const categories = (await repo.categories()).filter((c) => !c.archived);
+    const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
     const include = new Map(p.rows.map((r) => [r.tx.id, !r.duplicate]));
     const touched = new Set<string>();
     root.replaceChildren();
     const wrap = h('div', { class: 'st-wrap' });
     root.append(wrap);
 
-    wrap.append(h('h2', {}, `Review ${p.batch.fileName}`), h('p', { class: 'st-muted' },
-      `${account.name} · ${p.batch.periodStart ?? '?'} to ${p.batch.periodEnd ?? '?'} · ${p.rows.length} transactions found`));
+    wrap.append(h('h2', {}, t('Review {file}', { file: p.batch.fileName })), h('p', { class: 'st-muted' },
+      `${account.name} · ${t('{start} to {end}', { start: p.batch.periodStart ?? '?', end: p.batch.periodEnd ?? '?' })} · ${tn(p.rows.length, '{n} transaction found', '{n} transactions found')}`));
 
     // Live check: the statement's opening and closing balances vs. the rows (re-checked when a sign is flipped).
     const banner = h('div', { class: 'st-card' });
     const reconLine = h('strong', {});
     const updateRecon = () => {
       const r = p.reconciliation;
-      if (!r) { reconLine.className = 'st-warn'; reconLine.textContent = 'Could not find the statement balances to double check totals. Please look over the list.'; return; }
+      if (!r) { reconLine.className = 'st-warn'; reconLine.textContent = t('Could not find the statement balances to double check totals. Please look over the list.'); return; }
       const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
       const diff = r.expectedNet - net;
       reconLine.className = diff === 0 ? 'st-ok' : 'st-warn';
       reconLine.textContent = diff === 0
-        ? '✓ Every amount matches the statement\'s opening and closing balances.'
-        : `Totals are off by ${ctx.money(Math.abs(diff), account.currency)} compared with the statement. A line may be missing or have the wrong sign.`;
+        ? t('✓ Every amount matches the statement\'s opening and closing balances.')
+        : t('Totals are off by {amount} compared with the statement. A line may be missing or have the wrong sign.', { amount: ctx.money(Math.abs(diff), account.currency) });
     };
     updateRecon();
     banner.append(reconLine);
-    for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, w));
+    for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, statementWarning(w)));
     wrap.append(banner);
 
     const list = h('div', { class: 'st-card' });
-    list.append(h('p', { class: 'st-muted' }, 'Tap an amount to switch money in / money out. Highlighted rows were hard to read.'));
+    list.append(h('p', { class: 'st-muted' }, t('Tap an amount to switch money in / money out. Highlighted rows were hard to read.')));
     for (const r of p.rows) {
-      const box = h('input', { type: 'checkbox', checked: include.get(r.tx.id), 'aria-label': 'Include' });
+      const box = h('input', { type: 'checkbox', checked: include.get(r.tx.id), 'aria-label': t('Include') });
       box.addEventListener('change', () => include.set(r.tx.id, box.checked));
-      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: 'Switch money in / out' }, ctx.money(r.tx.amount, account.currency));
+      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: t('Switch money in / out') }, ctx.money(r.tx.amount, account.currency));
       amt.addEventListener('click', () => {
         r.tx.amount = -r.tx.amount;
         amt.textContent = ctx.money(r.tx.amount, account.currency);
@@ -141,15 +143,15 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
       sel.addEventListener('change', () => { r.tx.categoryId = sel.value; touched.add(r.tx.id); });
       list.append(h('div', { class: `st-tx ${r.parsed.confidence === 'low' ? 'low' : ''} ${r.duplicate ? 'dupe' : ''}` },
         box,
-        h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ' · already imported' : ''}`)),
+        h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ` · ${t('already imported')}` : ''}`)),
         amt,
         h('span', {}), sel, h('span', {}),
       ));
     }
     wrap.append(list);
 
-    const save = h('button', { type: 'button' }, 'Save transactions');
-    const cancel = h('button', { type: 'button' }, more ? 'Stop importing' : 'Cancel');
+    const save = h('button', { type: 'button' }, t('Save transactions'));
+    const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
     save.addEventListener('click', async () => {
       save.disabled = true;
       const txs = p.rows.filter((r) => include.get(r.tx.id)).map((r) => r.tx);
@@ -161,7 +163,7 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
         for (const id of touched) if (include.get(id)) m.add(id);
         await repo.setManualIds(m);
       }
-      ctx.toast(`Saved ${txs.length} transactions`);
+      ctx.toast(tn(txs.length, 'Saved {n} transaction', 'Saved {n} transactions'));
       resolve(true);
     });
     cancel.addEventListener('click', () => resolve(false));
@@ -170,8 +172,8 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
 }
 
 export function categorySelect(categories: Category[], value?: string): HTMLSelectElement {
-  const groups: [string, Category['kind']][] = [['Fixed', 'fixed'], ['Variable', 'variable'], ['Income', 'income'], ['Transfers', 'transfer']];
-  const sel = h('select', { 'aria-label': 'Category' });
+  const groups: [string, Category['kind']][] = [[t('Fixed'), 'fixed'], [t('Variable'), 'variable'], [t('Income'), 'income'], [t('Transfers'), 'transfer']];
+  const sel = h('select', { 'aria-label': t('Category') });
   for (const [label, kind] of groups) {
     const g = h('optgroup', { label });
     for (const c of categories.filter((c) => c.kind === kind)) g.append(h('option', { value: c.id, selected: c.id === value }, c.name));
@@ -182,22 +184,36 @@ export function categorySelect(categories: Category[], value?: string): HTMLSele
 
 async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Account[], refresh: () => void): Promise<HTMLElement> {
   const batches = (await repo.batches()).sort((a, b) => b.importedAt.localeCompare(a.importedAt)).slice(0, 10);
-  const card = h('div', { class: 'st-card' }, h('h3', {}, 'Recent imports'));
-  if (!batches.length) { card.append(h('p', { class: 'st-muted' }, 'None yet.')); return card; }
+  const card = h('div', { class: 'st-card' }, h('h3', {}, t('Recent imports')));
+  if (!batches.length) { card.append(h('p', { class: 'st-muted' }, t('None yet.'))); return card; }
   for (const b of batches) {
-    const undo = h('button', { type: 'button' }, 'Undo');
+    const undo = h('button', { type: 'button' }, t('Undo'));
     undo.addEventListener('click', async () => {
-      if (!window.confirm(`Remove the ${b.transactionCount} transactions imported from ${b.fileName}?`)) return;
+      if (!window.confirm(tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName }))) return;
       const ids = (await repo.transactions()).filter((t) => t.importBatchId === b.id).map((t) => t.id);
       await repo.deleteTransactions(ids);
       await repo.deleteBatch(b.id);
-      ctx.toast(`Removed ${ids.length} transactions`);
+      ctx.toast(tn(ids.length, 'Removed {n} transaction', 'Removed {n} transactions'));
       refresh();
     });
-    const acct = accounts.find((a) => a.id === b.accountId)?.name ?? 'Account';
+    const acct = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
     card.append(h('div', { class: 'st-row' },
-      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${b.transactionCount} transactions · ${b.importedAt.slice(0, 10)}`)),
+      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${tn(b.transactionCount, '{n} transaction', '{n} transactions')} · ${b.importedAt.slice(0, 10)}`)),
       undo));
   }
   return card;
+}
+
+/** The statement reader reports warnings in English. Show them in the app language. */
+function statementWarning(w: string): string {
+  let m: RegExpMatchArray | null;
+  if ((m = w.match(/^(\d+) transaction\(s\) look already imported and will be skipped\.$/))) {
+    return tn(Number(m[1]), '{n} transaction looks already imported and will be skipped.', '{n} transactions look already imported and will be skipped.');
+  }
+  const exact: Record<string, string> = {
+    'Could not find the statement dates, so years on transactions are a guess. Please check them.': t('Could not find the statement dates, so years on transactions are a guess. Please check them.'),
+    'No transactions were recognized in this PDF.': t('No transactions were recognized in this PDF.'),
+    'Some amounts could be money in or money out. They are marked for you to check.': t('Some amounts could be money in or money out. They are marked for you to check.'),
+  };
+  return exact[w] ?? w;
 }

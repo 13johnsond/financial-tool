@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 /** Backup files: plain JSON, or encrypted with a passphrase (AES-256-GCM, key from PBKDF2-SHA256). All local, via WebCrypto. */
 import type { BackupFile } from './db';
 
@@ -52,7 +54,7 @@ export async function decryptBackup(e: EncryptedBackup, pass: string): Promise<u
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv) }, key, unb64(e.data));
     return JSON.parse(dec.decode(pt));
   } catch {
-    throw new Error('Wrong passphrase, or the file is damaged.');
+    throw new Error(t('Wrong passphrase, or the file is damaged.'));
   }
 }
 

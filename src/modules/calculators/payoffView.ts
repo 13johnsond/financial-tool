@@ -1,6 +1,8 @@
 import type { AppContext, FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput } from '../../lib/dom';
 import { planMultipleCards, type CardInput, type MultiPlanResult, type Strategy } from './engine';
+import { t } from '../../lib/i18n';
+import { engineText } from './engineText';
 import { duration, intInput, live, monthLabel, moneyValue, note, percentInput, readInt, readMoney, readPercent, segmented, stat, table } from './ui';
 
 /** Saved in the settings store so the forecast can use the same plan. */
@@ -22,7 +24,7 @@ interface Row { id: string; name: HTMLInputElement; balance: HTMLInputElement; a
 
 export const payoffView: FeatureModule = {
   id: 'card-payoff',
-  title: 'Card payoff plan',
+  get title() { return t('Card payoff plan'); },
   icon: '🎯',
   placement: 'more',
   async render(root, ctx: AppContext) {
@@ -36,34 +38,34 @@ export const payoffView: FeatureModule = {
     const addRow = (id: string, name: string, balance?: number, apr?: number) => {
       const r: Row = {
         id,
-        name: h('input', { name: `name-${id}`, value: name, placeholder: 'Card name', autocomplete: 'off' }),
+        name: h('input', { name: `name-${id}`, value: name, placeholder: t('Card name'), autocomplete: 'off' }),
         balance: moneyInput(`bal-${id}`, moneyValue(balance)),
         apr: percentInput(`apr-${id}`, apr, '24.99'),
         el: h('div', {}),
       };
-      const remove = h('button', { type: 'button', class: 'icon-btn calc-remove', 'aria-label': 'Remove card', onclick: () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); compute(); } }, '✕');
+      const remove = h('button', { type: 'button', class: 'icon-btn calc-remove', 'aria-label': t('Remove card'), onclick: () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); compute(); } }, '✕');
       fill(r.el, h('div', { class: 'row3', style: 'grid-template-columns: 1.3fr 1fr .8fr auto; align-items:end' },
-        field('Card', r.name), field('Balance', r.balance), field('APR %', r.apr), remove));
+        field(t('Card'), r.name), field(t('Balance'), r.balance), field(t('APR %'), r.apr), remove));
       rows.push(r);
       list.append(r.el);
     };
     for (const a of accounts) addRow(a.id, a.name, a.balance, a.apr);
-    if (!rows.length) addRow('manual-1', 'Card 1');
+    if (!rows.length) addRow('manual-1', t('Card {n}', { n: 1 }));
     let n = rows.length;
 
     const budget = moneyInput('budget', moneyValue(saved?.monthlyBudget));
-    const strategy = segmented('strategy', [['avalanche', 'Highest APR first'], ['snowball', 'Smallest balance first']], saved?.strategy ?? 'avalanche');
-    const target = intInput('target', undefined, 'e.g. 24');
+    const strategy = segmented('strategy', [['avalanche', t('Highest APR first')], ['snowball', t('Smallest balance first')]], saved?.strategy ?? 'avalanche');
+    const target = intInput('target', undefined, t('e.g. 24'));
     const out = h('div', {});
 
     const form = h('form', { class: 'form', novalidate: true },
-      h('section', { class: 'card' }, h('h2', {}, 'Your cards'), list,
-        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { addRow(`manual-${++n}`, `Card ${n}`); compute(); } }, '+ Add a card')),
-        accounts.length ? h('small', { class: 'hint' }, 'Filled in from your accounts. Changes here are only for this plan.') : null),
+      h('section', { class: 'card' }, h('h2', {}, t('Your cards')), list,
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { addRow(`manual-${++n}`, t('Card {n}', { n })); compute(); } }, t('+ Add a card'))),
+        accounts.length ? h('small', { class: 'hint' }, t('Filled in from your accounts. Changes here are only for this plan.')) : null),
       h('section', { class: 'card form' },
-        field('How much can you put toward cards each month?', budget, 'Every card gets its minimum. Anything extra goes to one card at a time.'),
-        field('Pay extra to', strategy),
-        field('Or: be debt-free in how many months?', target)),
+        field(t('How much can you put toward cards each month?'), budget, t('Every card gets its minimum. Anything extra goes to one card at a time.')),
+        field(t('Pay extra to'), strategy),
+        field(t('Or: be debt-free in how many months?'), target)),
     );
 
     const readCards = (): CardInput[] | string => {
@@ -71,11 +73,11 @@ export const payoffView: FeatureModule = {
       for (const r of rows) {
         const b = readMoney(r.balance, null), a = readPercent(r.apr, null);
         if (b === null && a === null) continue;
-        if (b === null || b <= 0) return `Enter a balance for ${r.name.value || 'each card'}.`;
-        if (a === null || a > 100) return `Enter the APR for ${r.name.value || 'each card'}, e.g. 24.99`;
-        cards.push({ id: r.id, name: r.name.value.trim() || 'Card', balance: b, apr: a });
+        if (b === null || b <= 0) return r.name.value ? t('Enter a balance for {card}.', { card: r.name.value }) : t('Enter a balance for each card.');
+        if (a === null || a > 100) return r.name.value ? t('Enter the APR for {card}, e.g. 24.99', { card: r.name.value }) : t('Enter the APR for each card, e.g. 24.99');
+        cards.push({ id: r.id, name: r.name.value.trim() || t('Card'), balance: b, apr: a });
       }
-      return cards.length ? cards : 'Add at least one card balance and APR.';
+      return cards.length ? cards : t('Add at least one card balance and APR.');
     };
 
     const compute = () => {
@@ -90,15 +92,15 @@ export const payoffView: FeatureModule = {
       const parts: (Node | null)[] = [];
 
       if (tMonths) {
-        parts.push(h('section', { class: 'card' }, h('h2', {}, `Debt-free in ${duration(tMonths)}`),
-          needed === null ? h('p', {}, 'That is not possible even paying everything at once.')
-            : h('p', {}, 'Pay about ', h('strong', {}, ctx.money(needed, cur)), ' a month in total (highest APR first).',
-              h('button', { type: 'button', class: 'btn', style: 'margin-left:8px', onclick: () => { budget.value = moneyValue(needed); compute(); } }, 'Use this'))));
+        parts.push(h('section', { class: 'card' }, h('h2', {}, t('Debt-free in {time}', { time: duration(tMonths) })),
+          needed === null ? h('p', {}, t('That is not possible even paying everything at once.'))
+            : h('p', {}, t('Pay about'), ' ', h('strong', {}, ctx.money(needed, cur)), ' ', t('a month in total (highest APR first).'),
+              h('button', { type: 'button', class: 'btn', style: 'margin-left:8px', onclick: () => { budget.value = moneyValue(needed); compute(); } }, t('Use this')))));
       }
 
       if (b === null || b <= 0) {
-        parts.push(h('section', { class: 'card' }, h('p', {}, `Minimum payments this month add up to about ${ctx.money(firstMin, cur)}.`),
-          h('p', { class: 'muted' }, 'Enter a monthly amount above to see your plan.')));
+        parts.push(h('section', { class: 'card' }, h('p', {}, t('Minimum payments this month add up to about {amount}.', { amount: ctx.money(firstMin, cur) })),
+          h('p', { class: 'muted' }, t('Enter a monthly amount above to see your plan.'))));
         fill(out, ...parts);
         return;
       }
@@ -108,37 +110,37 @@ export const payoffView: FeatureModule = {
       const other = planMultipleCards(cards, b, strat === 'avalanche' ? 'snowball' : 'avalanche');
       const resultCard = (p: MultiPlanResult) => p.paidOff
         ? h('div', { class: 'stats' },
-            stat('Debt-free', monthLabel(p.months), `in ${duration(p.months)}`, 'pos'),
-            stat('Interest you will pay', ctx.money(p.totalInterest, cur), undefined, 'neg'),
-            stat('Total paid', ctx.money(p.totalPaid, cur)))
-        : note(p.warning ?? 'This plan does not pay off the cards.', 'danger');
+            stat(t('Debt-free'), monthLabel(p.months), t('in {time}', { time: duration(p.months) }), 'pos'),
+            stat(t('Interest you will pay'), ctx.money(p.totalInterest, cur), undefined, 'neg'),
+            stat(t('Total paid'), ctx.money(p.totalPaid, cur)))
+        : note(p.warning ? engineText(p.warning) : t('This plan does not pay off the cards.'), 'danger');
 
-      parts.push(h('section', { class: 'card' }, h('h2', {}, 'Your plan'), resultCard(plan),
-        plan.warning && plan.paidOff ? note(`Your minimums this month are about ${ctx.money(firstMin, cur)}, which is more than ${ctx.money(b, cur)}. The plan pays the minimums anyway.`, 'danger') : null,
+      parts.push(h('section', { class: 'card' }, h('h2', {}, t('Your plan')), resultCard(plan),
+        plan.warning && plan.paidOff ? note(t('Your minimums this month are about {min}, which is more than {amount}. The plan pays the minimums anyway.', { min: ctx.money(firstMin, cur), amount: ctx.money(b, cur) }), 'danger') : null,
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: async () => {
           await ctx.db.setSetting(PAYOFF_PLAN_KEY, { monthlyBudget: b, strategy: strat } satisfies SavedPayoffPlan);
-          ctx.toast('Plan saved. The forecast will use it.');
-        } }, 'Save plan for forecast'))));
+          ctx.toast(t('Plan saved. The forecast will use it.'));
+        } }, t('Save plan for forecast')))));
 
-      parts.push(h('section', { class: 'card' }, h('h2', {}, 'Compare'),
+      parts.push(h('section', { class: 'card' }, h('h2', {}, t('Compare')),
         h('ul', { class: 'calc-list' },
-          [[strat === 'avalanche' ? 'Highest APR first' : 'Smallest balance first', plan], [strat === 'avalanche' ? 'Smallest balance first' : 'Highest APR first', other], ['Minimum payments only', minOnly]].map(([label, p]) => {
+          [[strat === 'avalanche' ? t('Highest APR first') : t('Smallest balance first'), plan], [strat === 'avalanche' ? t('Smallest balance first') : t('Highest APR first'), other], [t('Minimum payments only'), minOnly]].map(([label, p]) => {
             const r = p as MultiPlanResult;
             return h('li', {}, h('span', {}, label as string),
-              h('span', { class: 'amount' }, r.paidOff ? `${duration(r.months)} · ${ctx.money(r.totalInterest, cur)} interest` : 'never paid off'));
+              h('span', { class: 'amount' }, r.paidOff ? `${duration(r.months)} · ${t('{amount} interest', { amount: ctx.money(r.totalInterest, cur) })}` : t('never paid off')));
           })),
         minOnly.paidOff && plan.paidOff && minOnly.totalInterest > plan.totalInterest
-          ? note(`Your plan saves ${ctx.money(minOnly.totalInterest - plan.totalInterest, cur)} in interest compared with paying only the minimums.`) : null,
-        h('small', { class: 'hint' }, 'Minimums are estimated as 1% of the balance plus interest, at least $35. Your statement may differ.')));
+          ? note(t('Your plan saves {amount} in interest compared with paying only the minimums.', { amount: ctx.money(minOnly.totalInterest - plan.totalInterest, cur) })) : null,
+        h('small', { class: 'hint' }, t('Minimums are estimated as 1% of the balance plus interest, at least $35. Your statement may differ.'))));
 
       if (plan.paidOff) {
-        parts.push(h('section', { class: 'card' }, h('h2', {}, 'Payoff order'),
+        parts.push(h('section', { class: 'card' }, h('h2', {}, t('Payoff order')),
           h('ul', { class: 'calc-list' }, plan.order.map((id) => {
             const c = plan.cards.find((x) => x.id === id)!;
-            return h('li', {}, h('span', {}, name(id)), h('span', { class: 'amount' }, `${monthLabel(c.paidOffMonth ?? c.months)} · ${ctx.money(c.totalInterest, cur)} interest`));
+            return h('li', {}, h('span', {}, name(id)), h('span', { class: 'amount' }, `${monthLabel(c.paidOffMonth ?? c.months)} · ${t('{amount} interest', { amount: ctx.money(c.totalInterest, cur) })}`));
           }))));
-        parts.push(h('section', { class: 'card' }, h('h2', {}, 'Month by month'),
-          table(['Month', 'Paid', 'Interest', 'Left'], plan.monthlyPayments.map((p, i) => [
+        parts.push(h('section', { class: 'card' }, h('h2', {}, t('Month by month')),
+          table([t('Month'), t('Paid'), t('Interest'), t('Left')], plan.monthlyPayments.map((p, i) => [
             monthLabel(i + 1), ctx.money(p, cur),
             ctx.money(plan.cards.reduce((s, c) => s + (c.schedule.find((r) => r.month === i + 1)?.interest ?? 0), 0), cur),
             ctx.money(plan.monthlyBalances[i] ?? 0, cur)]))));
@@ -149,8 +151,8 @@ export const payoffView: FeatureModule = {
     compute();
 
     fill(root,
-      h('header', { class: 'page-head' }, h('h1', {}, 'Card payoff plan')),
-      h('p', { class: 'muted' }, 'Pick a monthly amount and see when your cards are paid off and how much interest you pay.'),
+      h('header', { class: 'page-head' }, h('h1', {}, t('Card payoff plan'))),
+      h('p', { class: 'muted' }, t('Pick a monthly amount and see when your cards are paid off and how much interest you pay.')),
       form, out);
   },
 };

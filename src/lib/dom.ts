@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 /** Tiny DOM helper. Text is always set with textContent, so user data can never inject HTML. */
 type Child = Node | string | number | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | EventListener | undefined | null>;
@@ -39,7 +41,7 @@ export function sheet(title: string, body: HTMLElement): { close: () => void; el
   const wrap = h('div', { class: 'sheet-wrap', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('div', { class: 'sheet-backdrop', onclick: close }),
     h('div', { class: 'sheet' },
-      h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: close }, '✕')),
+      h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'icon-btn', 'aria-label': t('Close'), onclick: close }, '✕')),
       body));
   document.body.append(wrap);
   document.addEventListener('keydown', onKey);
