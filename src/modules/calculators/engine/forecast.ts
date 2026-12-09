@@ -39,6 +39,8 @@ export interface Contribution {
   /** Savings, investment or retirement account that receives money from cash each month. */
   accountId: string;
   monthly: Cents;
+  /** Only for the first this-many forecast months (e.g. until a savings goal's date). Default: every month. */
+  months?: number;
 }
 
 export interface ForecastInput {
@@ -198,7 +200,10 @@ export function forecast(input: ForecastInput): ForecastResult {
     // Growth on balances carried into the month, then this month's contributions.
     for (const [id, r] of growth) bal.set(id, bal.get(id)! + roundCents(bal.get(id)! * r));
     let contributed = 0;
-    for (const c of contribs) { bal.set(c.accountId, bal.get(c.accountId)! + c.monthly); contributed += c.monthly; }
+    for (const c of contribs) {
+      if (c.months !== undefined && i >= c.months) continue;
+      bal.set(c.accountId, bal.get(c.accountId)! + c.monthly); contributed += c.monthly;
+    }
 
     const debtPayments = input.debtPlan?.monthlyPayments[i] ?? 0;
     const net = income - expenses - debtPayments - contributed;

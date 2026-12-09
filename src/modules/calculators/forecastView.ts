@@ -1,10 +1,11 @@
 import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { forecast, planMultipleCards, type CardInput, type ForecastAccountType, type MultiPlanResult } from './engine';
-import { PAYOFF_PLAN_KEY, type SavedPayoffPlan } from './payoffView';
+import { PAYOFF_PLAN_KEY, currentPromos, type SavedPayoffPlan } from './payoffView';
 import { t } from '../../lib/i18n';
 import { engineText } from './engineText';
-import { live, monthLabel, moneyValue, note, percentInput, readMoney, readPercent, segmented, stat, table } from './ui';
+import { emptyGoals, goalForm, goalRow, goalStatus, loadGoals } from './goals';
+import { duration, live, monthLabel, moneyValue, note, percentInput, readMoney, readPercent, segmented, stat, table } from './ui';
 
 export const forecastView: FeatureModule = {
   id: 'forecast',
@@ -19,6 +20,10 @@ export const forecastView: FeatureModule = {
     const incomes = (await ctx.db.all('incomes')).filter((i) => i.currency === cur);
     const categories = (await ctx.db.all('categories')).filter((c) => !c.archived);
     const plan = await ctx.db.getSetting<SavedPayoffPlan | null>(PAYOFF_PLAN_KEY, null);
+    const promos = currentPromos(plan);
+    const goals = await loadGoals(ctx);
+    const rerender = () => ctx.go('forecast');
+    const editGoal = (g?: Parameters<typeof goalForm>[2]) => goalForm(ctx, accounts, g, rerender);
     const budgetSum = (kind: 'fixed' | 'variable') => categories.filter((c) => c.kind === kind).reduce((s, c) => s + (c.monthlyBudget || 0), 0);
 
     const horizon = segmented('horizon', [['12', t('1 year')], ['24', t('2 years')], ['60', t('5 years')]], '12');
@@ -29,6 +34,7 @@ export const forecastView: FeatureModule = {
     const saveTo = select('saveTo', [['', t('Not saving monthly')], ...growthAccts.map((a) => [a.id, a.name] as [string, string])], growthAccts[0]?.id ?? '');
     const saveAmt = moneyInput('saveAmt');
     const hasGross = incomes.some((i) => i.basis === 'gross');
+    const includeGoals = h('input', { type: 'checkbox', name: 'includeGoals', checked: true });
     const out = h('div', {});
 
     const form = h('form', { class: 'form card', novalidate: true },
@@ -39,6 +45,8 @@ export const forecastView: FeatureModule = {
       categories.length ? h('small', { class: 'hint' }, t('Filled in from your budget. Change them to try “what if”.')) : null,
       hasGross ? field(t('Tax taken from before-tax income %'), tax, t('A guess. Entering take-home pay on the Income tab is more accurate.')) : null,
       growthAccts.length ? h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field(t('Save each month into'), saveTo), field(t('Amount'), saveAmt)) : null,
+      goals.length ? h('label', { class: 'switch' }, includeGoals, h('span', {}, t('Count goal savings in the forecast')),
+        h('small', { class: 'hint' }, t('Goals linked to an account get their monthly amount until the goal date.'))) : null,
     );
 
     const compute = () => {
@@ -52,11 +60,15 @@ export const forecastView: FeatureModule = {
       const startMonth = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`;
 
       const cards: CardInput[] = accounts.filter((a) => a.type === 'credit_card' && a.balance > 0)
-        .map((a) => ({ id: a.id, name: a.name, balance: a.balance, apr: Math.min(100, Math.max(0, a.apr ?? 0)) }));
+        .map((a) => ({ id: a.id, name: a.name, balance: a.balance, apr: Math.min(100, Math.max(0, a.apr ?? 0)), promo: promos[a.id] }));
       let debtPlan: MultiPlanResult | undefined;
       if (cards.length) debtPlan = planMultipleCards(cards, plan?.monthlyBudget ?? 0, plan?.strategy ?? 'avalanche');
 
-      const f = forecast({
+      const statuses = goals.map((g) => goalStatus(g, accounts, startMonth));
+      const goalContribs = includeGoals.checked
+        ? goals.flatMap((g, i) => { const st = statuses[i]!; return st.linked && st.monthly && st.months >= 1 ? [{ accountId: g.accountId!, monthly: st.monthly, months: st.months }] : []; })
+        : [];
+      const input = {
         startMonth, months,
         accounts: accounts.map((a) => ({ id: a.id, type: a.type as ForecastAccountType, balance: a.balance, apr: a.apr })),
         incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, startDate: i.startDate, endDate: i.endDate })),
@@ -65,7 +77,11 @@ export const forecastView: FeatureModule = {
         grossIncomeTaxPercent: hasGross ? taxPct : undefined,
         contributions: saveTo.value && sv ? [{ accountId: saveTo.value, monthly: sv }] : [],
         debtPlan,
-      });
+      } satisfies Parameters<typeof forecast>[0];
+      const f = forecast({ ...input, contributions: [...input.contributions, ...goalContribs] });
+      const before = goalContribs.length ? forecast(input) : f;
+      const leftBeforeGoals = Math.round(before.rows.reduce((sum, r) => sum + r.netCashFlow, 0) / before.rows.length);
+      const goalsNeed = statuses.reduce((sum, st) => sum + (st.monthly && st.months >= 1 ? st.monthly : 0), 0);
       const rows = f.rows;
       const last = rows[rows.length - 1]!;
       const startNet = accounts.reduce((sum, a) => sum + (a.type === 'credit_card' || a.type === 'loan' ? -a.balance : a.balance), 0);
@@ -84,6 +100,15 @@ export const forecastView: FeatureModule = {
           ...warnings.map((w) => note(engineText(w), w.includes('below zero') ? 'danger' : 'tip')),
           cards.length && !plan ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.go('card-payoff') }, t('Make a card payoff plan'))) : null,
           allAccounts.length > accounts.length ? h('small', { class: 'hint' }, t('Accounts in currencies other than {currency} are left out.', { currency: cur })) : null),
+        h('section', { class: 'card' }, h('div', { class: 'page-head', style: 'margin:0 0 6px' }, h('h2', { style: 'margin:0' }, t('Savings goals')),
+            goals.length ? h('button', { type: 'button', class: 'btn', onclick: () => editGoal() }, t('+ Add')) : null),
+          goals.length ? h('ul', { class: 'list' }, goals.map((g, i) => goalRow(ctx, g, statuses[i]!, cur, () => editGoal(g)))) : emptyGoals(() => editGoal()),
+          goalsNeed > 0 ? note(t('Your goals need {need} a month. You have about {left} left over each month before goals.', { need: ctx.money(goalsNeed, cur), left: ctx.money(leftBeforeGoals, cur) }), goalsNeed > leftBeforeGoals ? 'danger' : 'tip') : null),
+        debtPlan ? h('section', { class: 'card' }, h('h2', {}, t('Debt-free dates')),
+          h('ul', { class: 'calc-list' }, [...debtPlan.cards].sort((x, y) => (x.paidOffMonth ?? 9999) - (y.paidOffMonth ?? 9999)).map((c) =>
+            h('li', {}, h('span', {}, cards.find((k) => k.id === c.id)?.name ?? ''), h('strong', { class: c.paidOff ? 'pos' : 'neg' }, c.paidOff ? monthLabel(c.paidOffMonth ?? c.months) : t('never paid off')))),
+            h('li', {}, h('strong', {}, t('All cards')), h('strong', { class: debtFree ? 'pos' : 'neg' }, debtFree ? `${monthLabel(debtFree)} · ${duration(debtFree)}` : t('never paid off')))),
+          h('small', { class: 'hint' }, plan ? t('Using your saved payoff plan.') : t('Paying minimums only. Make a payoff plan to see faster dates.'))) : null,
         h('section', { class: 'card' }, h('h2', {}, t('Month by month')),
           table([t('Month'), t('Income'), t('Spending'), t('Card payments'), t('Cash'), t('Debt'), t('Net worth')], rows.map((r, i) => [
             monthLabel(i + 1), ctx.money(r.income, cur), ctx.money(r.expenses, cur), ctx.money(r.debtPayments, cur),
