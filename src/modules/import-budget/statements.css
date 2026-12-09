@@ -18,3 +18,4 @@
 .st-cat .st-bar{margin-top:6px}
 .st-wrap input[type=checkbox]{min-height:auto;width:22px;height:22px}
 .st-wrap input:invalid{outline:2px solid #cf222e}
+.st-cat .st-amt{white-space:normal;min-width:0}
