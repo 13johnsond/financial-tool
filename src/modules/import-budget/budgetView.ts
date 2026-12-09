@@ -14,6 +14,7 @@ import { newId, todayLocal } from '../../lib/id';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
 import './statements.css';
+import { budgetBars, monthColumns, segmentedBar, topParts } from '../../lib/charts';
 
 export const budgetModule: FeatureModule = {
   id: 'budget',
@@ -94,6 +95,7 @@ function view(
   }
 
   wrap.append(overview(ctx, s));
+  wrap.append(...spendingCharts(ctx, s));
 
   if (s.over.length) {
     const c = h('div', { class: 'st-card' }, h('h3', { class: 'st-bad' }, t('Over budget')));
@@ -111,6 +113,8 @@ function view(
   if (s.uncategorizedCount) {
     wrap.append(h('p', { class: 'st-warn' }, tn(s.uncategorizedCount, '{n} transaction this month is in “{other}”. Open it below to sort it.', '{n} transactions this month are in “{other}”. Open it below to sort them.', { other: categories.find((c) => c.id === UNCATEGORIZED_ID)?.name ?? t('Other') })));
   }
+
+  wrap.append(trendChart(ctx, state.month, transactions, categories));
 
   const all = h('div', { class: 'st-card' }, h('h3', {}, t('All categories')));
   const monthTx = transactions.filter((t) => t.date.startsWith(state.month));
@@ -149,6 +153,35 @@ function overview(ctx: AppContext, s: MonthSummary): HTMLElement {
     line(t('Fixed costs'), t('{spent} · budget {budget}', { spent: ctx.money(s.fixedSpent), budget: ctx.money(s.fixedBudget) })),
     line(t('Variable'), t('{spent} · budget {budget}', { spent: ctx.money(s.variableSpent), budget: ctx.money(s.variableBudget) })),
   );
+}
+
+/** Spending by category (one bar cut into parts) and budget vs. actual for every budgeted category. */
+function spendingCharts(ctx: AppContext, s: MonthSummary): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const parts = topParts(s.lines.map((l) => ({ key: l.categoryId, label: l.name, value: l.spent })), 5, t('Other'));
+  if (parts.length) {
+    out.push(h('div', { class: 'st-card' }, h('h3', {}, t('Where your money went')),
+      segmentedBar(parts, (v) => ctx.money(v), t('Spending by category, {total} in total', { total: ctx.money(s.spending) }))));
+  }
+  const budgeted = s.lines.filter((l) => l.budget > 0);
+  if (budgeted.length) {
+    out.push(h('div', { class: 'st-card' }, h('h3', {}, t('Budget vs. spent')),
+      budgetBars(budgeted.map((l) => ({ label: l.name, budget: l.budget, spent: l.spent })), (v) => ctx.money(v),
+        { spent: t('Spent'), budget: t('Budget'), over: t('Over budget') })));
+  }
+  return out;
+}
+
+/** Fixed and variable spending for the 6 months up to the one on screen, with income for comparison. */
+function trendChart(ctx: AppContext, month: string, transactions: Transaction[], categories: Category[]): HTMLElement {
+  const months = [5, 4, 3, 2, 1, 0].map((i) => shiftMonth(month, -i));
+  const cols = months.map((m) => {
+    const sm = summarizeMonth({ month: m, transactions, categories, uncategorizedId: UNCATEGORIZED_ID });
+    const [y, mo] = m.split('-').map(Number) as [number, number];
+    return { label: new Date(y, mo - 1, 1).toLocaleDateString(locale(), { month: 'short' }), fixed: sm.fixedSpent, variable: sm.variableSpent, income: sm.income };
+  });
+  return h('div', { class: 'st-card' }, h('h3', {}, t('Last 6 months')),
+    monthColumns(cols, (v) => ctx.money(v), { fixed: t('Fixed costs'), variable: t('Variable'), income: t('Money in'), spent: t('Spent') }));
 }
 
 function categoryRow(ctx: AppContext, l: CategoryLine, onClick: () => void): HTMLElement {

@@ -1,4 +1,5 @@
 import type { AppContext, FeatureModule } from '../../lib/module';
+import { compactMoney, lineChart } from '../../lib/charts';
 import { fill, h, field, moneyInput } from '../../lib/dom';
 import { planMultipleCards, type CardInput, type MultiPlanResult, type PromoRate, type Strategy } from './engine';
 import { t } from '../../lib/i18n';
@@ -185,6 +186,21 @@ export const payoffView: FeatureModule = {
         h('small', { class: 'hint' }, t('Minimums are estimated as 1% of the balance plus interest, at least $35. Your statement may differ.'))));
 
       if (plan.paidOff) {
+        // Balance left over time: your plan vs. minimums only, over the months your plan takes.
+        const start = cards.reduce((sum, c) => sum + c.balance, 0);
+        const span = plan.months;
+        const yourLine = [start, ...plan.monthlyBalances.slice(0, span)];
+        const minLine = [start, ...Array.from({ length: span }, (_, i) => minOnly.monthlyBalances[i] ?? 0)];
+        const stillOwed = minLine[minLine.length - 1] ?? 0;
+        parts.push(h('section', { class: 'card' }, h('h2', {}, t('Balance over time')),
+          lineChart({
+            series: [{ name: t('Your plan'), values: yourLine, slot: 1 }, { name: t('Minimum payments only'), values: minLine, slot: 2 }],
+            labels: yourLine.map((_, i) => monthLabel(i)),
+            format: (v) => ctx.money(v, cur), formatAxis: (v) => compactMoney(v, cur),
+            markers: [{ index: span, label: t('Debt-free {month}', { month: monthLabel(span) }) }],
+            label: t('Card balances falling to zero by {month}', { month: monthLabel(span) }),
+          }),
+          stillOwed > 0 ? h('p', { class: 'small muted' }, t('Paying only the minimums, you would still owe {amount} then.', { amount: ctx.money(stillOwed, cur) })) : null));
         parts.push(h('section', { class: 'card' }, h('h2', {}, t('Payoff order')),
           h('ul', { class: 'calc-list' }, [...plan.order].sort((x, y) => (plan.cards.find((c) => c.id === x)!.paidOffMonth ?? 0) - (plan.cards.find((c) => c.id === y)!.paidOffMonth ?? 0)).map((id) => {
             const c = plan.cards.find((x) => x.id === id)!;

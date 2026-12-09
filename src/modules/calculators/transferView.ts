@@ -1,6 +1,7 @@
 import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { t } from '../../lib/i18n';
+import { compactMoney, lineChart } from '../../lib/charts';
 import { balanceTransfer } from './engine';
 import { duration, intInput, live, monthLabel, moneyValue, note, percentInput, readInt, readMoney, readPercent, stat } from './ui';
 
@@ -68,7 +69,24 @@ export const transferView: FeatureModule = {
             h('li', {}, h('span', {}, t('Keep it where it is')), h('span', { class: 'amount' }, r.stay.paidOff ? `${duration(r.stay.months)} · ${t('{amount} interest', { amount: ctx.money(stayCost, cur) })}` : t('never paid off'))),
             h('li', {}, h('span', {}, t('Transfer it')), h('span', { class: 'amount' }, r.transfer.paidOff ? `${duration(r.transfer.months)} · ${t('{amount} interest + fee', { amount: ctx.money(moveCost, cur) })}` : t('never paid off'))),
             h('li', {}, h('span', {}, t('To be done before the intro ends')), h('span', { class: 'amount' }, t('{amount} a month', { amount: ctx.money(r.paymentToClearDuringPromo, cur) })))),
-          h('small', { class: 'hint' }, t('Check the offer’s terms. New purchases on the new card may not get the intro rate, and store-card “no interest if paid in full” deals can charge all the back interest if anything is left.'))));
+          h('small', { class: 'hint' }, t('Check the offer’s terms. New purchases on the new card may not get the intro rate, and store-card “no interest if paid in full” deals can charge all the back interest if anything is left.'))),
+        balanceChart());
+
+      function balanceChart(): HTMLElement {
+        // Balance left each month for both choices, up to 10 years.
+        const span = Math.min(120, Math.max(r.stay.months, r.transfer.months));
+        const line = (start: number, rows: { month: number; endingBalance: number }[]) =>
+          [start, ...Array.from({ length: span }, (_, i) => Math.max(0, rows.find((x) => x.month === i + 1)?.endingBalance ?? 0))];
+        return h('section', { class: 'card' }, h('h2', {}, t('Balance over time')),
+          lineChart({
+            series: [{ name: t('Transfer it'), values: line(r.transferredBalance, r.transfer.schedule), slot: 1 },
+              { name: t('Keep it where it is'), values: line(b!, r.stay.schedule), slot: 2 }],
+            labels: Array.from({ length: span + 1 }, (_, i) => monthLabel(i)),
+            format: (v) => ctx.money(v, cur), formatAxis: (v) => compactMoney(v, cur),
+            markers: pm! <= span ? [{ index: pm!, label: t('Intro rate ends {month}', { month: monthLabel(pm!) }) }] : [],
+            label: t('Balance left each month, transferring or keeping the card'),
+          }));
+      }
     };
     live(form, compute);
     compute();

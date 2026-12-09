@@ -1,4 +1,5 @@
 import type { FeatureModule } from '../../lib/module';
+import { compactMoney, lineChart } from '../../lib/charts';
 import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { forecast, planMultipleCards, type CardInput, type ForecastAccountType, type MultiPlanResult } from './engine';
 import { PAYOFF_PLAN_KEY, currentPromos, type SavedPayoffPlan } from './payoffView';
@@ -100,6 +101,20 @@ export const forecastView: FeatureModule = {
           ...warnings.map((w) => note(engineText(w), w.includes('below zero') ? 'danger' : 'tip')),
           cards.length && !plan ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.go('card-payoff') }, t('Make a card payoff plan'))) : null,
           allAccounts.length > accounts.length ? h('small', { class: 'hint' }, t('Accounts in currencies other than {currency} are left out.', { currency: cur })) : null),
+        h('section', { class: 'card' }, h('h2', {}, t('Over time')),
+          lineChart({
+            series: [
+              { name: t('Net worth'), values: rows.map((r) => r.netWorth), slot: 1 },
+              { name: t('Cash'), values: rows.map((r) => r.cash), slot: 3 },
+              ...(rows.some((r) => r.debt > 0) ? [{ name: t('Debt'), values: rows.map((r) => r.debt), slot: 2 }] : []),
+            ],
+            labels: rows.map((_, i) => monthLabel(i + 1)),
+            format: (v) => ctx.money(v, cur), formatAxis: (v) => compactMoney(v, cur),
+            markers: debtFree && debtFree <= rows.length ? [{ index: debtFree - 1, label: t('Cards paid off {month}', { month: monthLabel(debtFree) }) }] : [],
+            label: t('Net worth, cash and debt from {from} to {to}', { from: monthLabel(1), to: monthLabel(months) }),
+            height: 220,
+          }),
+          h('small', { class: 'hint' }, t('Tap or drag across the chart to see each month.'))),
         h('section', { class: 'card' }, h('div', { class: 'page-head', style: 'margin:0 0 6px' }, h('h2', { style: 'margin:0' }, t('Savings goals')),
             goals.length ? h('button', { type: 'button', class: 'btn', onclick: () => editGoal() }, t('+ Add')) : null),
           goals.length ? h('ul', { class: 'list' }, goals.map((g, i) => goalRow(ctx, g, statuses[i]!, cur, () => editGoal(g)))) : emptyGoals(() => editGoal()),

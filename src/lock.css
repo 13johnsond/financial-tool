@@ -19,3 +19,10 @@
 .pin-input { font-size: 24px; letter-spacing: .4em; text-align: center; }
 /* Hides balances in the app switcher while the app is in the background. */
 body.privacy-cover main, body.privacy-cover .sheet-wrap { filter: blur(18px); }
+/* Futuristic look: glow background, glassy keys, glowing dots. */
+.lock-screen { background: var(--bg-art), var(--bg); }
+.lock-icon { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 70%, transparent)); }
+.lock-key { background: var(--card-bg); border: 1px solid var(--line); box-shadow: var(--card-shadow); transition: background-color .15s ease, box-shadow .15s ease, transform .1s ease; }
+.lock-key:active { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); box-shadow: var(--glow); transform: scale(.95); }
+.lock-dots span { transition: background-color .15s ease, box-shadow .15s ease; }
+.lock-dots span.on { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 10px var(--accent); }

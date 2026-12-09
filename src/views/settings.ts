@@ -7,6 +7,7 @@ import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
 import { lockSettingsCard } from './lockSettings';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
+import { setThemePref, themePref, type ThemePref } from '../lib/theme';
 
 export const settingsView: FeatureModule = {
   id: 'settings',
@@ -19,6 +20,8 @@ export const settingsView: FeatureModule = {
     cur.addEventListener('change', async () => { await ctx.db.saveSettings({ baseCurrency: cur.value }); ctx.toast(t('Main currency saved')); });
     const langSel = select('lang', [['auto', t('Automatic (phone language)')], ['en', 'English'], ['es', 'Español']], langPref());
     langSel.addEventListener('change', () => { setLangPref(langSel.value as LangPref); location.reload(); });
+    const themeSel = select('theme', [['dark', t('Dark (futuristic)')], ['light', t('Light')], ['auto', t('Match phone')]], themePref());
+    themeSel.addEventListener('change', () => setThemePref(themeSel.value as ThemePref));
     const rates = h('input', { type: 'checkbox', checked: s.allowRateDownloads });
     rates.addEventListener('change', async () => { await ctx.db.saveSettings({ allowRateDownloads: rates.checked }); ctx.toast(rates.checked ? t('Exchange rate downloads on') : t('Exchange rate downloads off')); });
 
@@ -78,6 +81,7 @@ export const settingsView: FeatureModule = {
           h('li', {}, t('Because nothing is stored online, backups are your job. Save one now and then.')))),
       h('section', { class: 'card' }, h('h2', {}, t('General')),
         field(t('Language'), langSel),
+        field(t('Appearance'), themeSel),
         field(t('Main currency'), cur, t('Totals are shown in this currency.')),
         h('label', { class: 'switch' }, rates, h('span', {}, t('Allow downloading exchange rates')), h('small', { class: 'hint' }, t('Off: you type rates in yourself.')))),
       h('section', { class: 'card' }, h('h2', {}, t('Backup')),
