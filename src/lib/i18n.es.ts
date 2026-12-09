@@ -558,4 +558,22 @@ export const ES: Record<string, string> = {
   'Some amounts could be money in or money out. They are marked for you to check.': 'Algunas cantidades podrían ser entradas o salidas de dinero. Están marcadas para que las revises.',
   '{n} transaction looks already imported and will be skipped.': '{n} movimiento parece ya importado y se omitirá.',
   '{n} transactions look already imported and will be skipped.': '{n} movimientos parecen ya importados y se omitirán.',
+
+  // Charts and appearance
+  'Appearance': 'Apariencia',
+  'Dark (futuristic)': 'Oscuro (futurista)',
+  'Light': 'Claro',
+  'Match phone': 'Igual que el teléfono',
+  'Where your money went': 'A dónde se fue tu dinero',
+  'Spending by category, {total} in total': 'Gastos por categoría, {total} en total',
+  'Budget vs. spent': 'Presupuesto vs. gastado',
+  'Last 6 months': 'Últimos 6 meses',
+  'Balance over time': 'Saldo a lo largo del tiempo',
+  'Debt-free {month}': 'Sin deudas en {month}',
+  'Cards paid off {month}': 'Tarjetas pagadas en {month}',
+  'Card balances falling to zero by {month}': 'Saldos de las tarjetas bajando a cero en {month}',
+  'Paying only the minimums, you would still owe {amount} then.': 'Pagando solo los mínimos, en esa fecha aún deberías {amount}.',
+  'Over time': 'A lo largo del tiempo',
+  'Net worth, cash and debt from {from} to {to}': 'Patrimonio neto, efectivo y deuda de {from} a {to}',
+  'Tap or drag across the chart to see each month.': 'Toca o desliza el dedo por el gráfico para ver cada mes.',
 };

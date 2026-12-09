@@ -12,12 +12,15 @@ import { moreView } from './views/more';
 import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
 import { lang, t } from './lib/i18n';
+import { applyTheme, watchSystemTheme } from './lib/theme';
 
 const MAX_TABS = 5;
 
 async function start() {
   const app = document.getElementById('app')!;
   document.documentElement.lang = lang();
+  applyTheme();
+  watchSystemTheme();
   // Name used when adding to the Home Screen.
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', t('Finances'));
   let db: DB;
