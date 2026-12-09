@@ -2,11 +2,13 @@ import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { forecast, planMultipleCards, type CardInput, type ForecastAccountType, type MultiPlanResult } from './engine';
 import { PAYOFF_PLAN_KEY, type SavedPayoffPlan } from './payoffView';
+import { t } from '../../lib/i18n';
+import { engineText } from './engineText';
 import { live, monthLabel, moneyValue, note, percentInput, readMoney, readPercent, segmented, stat, table } from './ui';
 
 export const forecastView: FeatureModule = {
   id: 'forecast',
-  title: 'Forecast',
+  get title() { return t('Forecast'); },
   icon: '📈',
   placement: 'more',
   async render(root, ctx) {
@@ -19,31 +21,31 @@ export const forecastView: FeatureModule = {
     const plan = await ctx.db.getSetting<SavedPayoffPlan | null>(PAYOFF_PLAN_KEY, null);
     const budgetSum = (kind: 'fixed' | 'variable') => categories.filter((c) => c.kind === kind).reduce((s, c) => s + (c.monthlyBudget || 0), 0);
 
-    const horizon = segmented('horizon', [['12', '1 year'], ['24', '2 years'], ['60', '5 years']], '12');
+    const horizon = segmented('horizon', [['12', t('1 year')], ['24', t('2 years')], ['60', t('5 years')]], '12');
     const bills = moneyInput('bills', moneyValue(budgetSum('fixed')));
     const spending = moneyInput('spending', moneyValue(budgetSum('variable')));
     const tax = percentInput('tax', 25);
     const growthAccts = accounts.filter((a) => a.type === 'savings' || a.type === 'investment' || a.type === 'retirement');
-    const saveTo = select('saveTo', [['', 'Not saving monthly'], ...growthAccts.map((a) => [a.id, a.name] as [string, string])], growthAccts[0]?.id ?? '');
+    const saveTo = select('saveTo', [['', t('Not saving monthly')], ...growthAccts.map((a) => [a.id, a.name] as [string, string])], growthAccts[0]?.id ?? '');
     const saveAmt = moneyInput('saveAmt');
     const hasGross = incomes.some((i) => i.basis === 'gross');
     const out = h('div', {});
 
     const form = h('form', { class: 'form card', novalidate: true },
-      field('Look ahead', horizon),
+      field(t('Look ahead'), horizon),
       h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' },
-        field('Monthly bills', bills, 'Rent, phone, insurance, loan payments'),
-        field('Monthly everyday spending', spending, 'Groceries, eating out, fun')),
-      categories.length ? h('small', { class: 'hint' }, 'Filled in from your budget. Change them to try “what if”.') : null,
-      hasGross ? field('Tax taken from before-tax income %', tax, 'A guess. Entering take-home pay on the Income tab is more accurate.') : null,
-      growthAccts.length ? h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field('Save each month into', saveTo), field('Amount', saveAmt)) : null,
+        field(t('Monthly bills'), bills, t('Rent, phone, insurance, loan payments')),
+        field(t('Monthly everyday spending'), spending, t('Groceries, eating out, fun'))),
+      categories.length ? h('small', { class: 'hint' }, t('Filled in from your budget. Change them to try “what if”.')) : null,
+      hasGross ? field(t('Tax taken from before-tax income %'), tax, t('A guess. Entering take-home pay on the Income tab is more accurate.')) : null,
+      growthAccts.length ? h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field(t('Save each month into'), saveTo), field(t('Amount'), saveAmt)) : null,
     );
 
     const compute = () => {
       const months = Number(horizon.value);
-      const b = readMoney(bills), s = readMoney(spending), t = readPercent(tax, 25), sv = readMoney(saveAmt);
-      if (b === null || s === null || t === null || t > 100 || sv === null || b < 0 || s < 0 || sv < 0) {
-        fill(out, h('section', { class: 'card' }, h('p', { class: 'muted' }, 'Check the amounts above.'))); return;
+      const b = readMoney(bills), s = readMoney(spending), taxPct = readPercent(tax, 25), sv = readMoney(saveAmt);
+      if (b === null || s === null || taxPct === null || taxPct > 100 || sv === null || b < 0 || s < 0 || sv < 0) {
+        fill(out, h('section', { class: 'card' }, h('p', { class: 'muted' }, t('Check the amounts above.')))); return;
       }
       const now = new Date();
       const start = new Date(now.getFullYear(), now.getMonth() + 1, 1);
@@ -60,7 +62,7 @@ export const forecastView: FeatureModule = {
         incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, startDate: i.startDate, endDate: i.endDate })),
         expenses: b ? [{ name: 'Bills', amount: b, frequency: 'monthly', startDate: `${startMonth}-01` }] : [],
         monthlyVariableSpending: s,
-        grossIncomeTaxPercent: hasGross ? t : undefined,
+        grossIncomeTaxPercent: hasGross ? taxPct : undefined,
         contributions: saveTo.value && sv ? [{ accountId: saveTo.value, monthly: sv }] : [],
         debtPlan,
       });
@@ -75,33 +77,33 @@ export const forecastView: FeatureModule = {
       fill(out,
         h('section', { class: 'card' },
           h('div', { class: 'stats' },
-            stat(`Net worth by ${monthLabel(months)}`, ctx.money(last.netWorth, cur), `${last.netWorth >= startNet ? '+' : ''}${ctx.money(last.netWorth - startNet, cur)} from today`, last.netWorth >= startNet ? 'pos' : 'neg'),
-            stat('Left over each month', ctx.money(avgNet, cur), 'on average, after spending and card payments', avgNet >= 0 ? 'pos' : 'neg'),
-            stat('Lowest cash', ctx.money(low.cash, cur), monthLabel(rows.indexOf(low) + 1), low.cash < 0 ? 'neg' : ''),
-            cards.length ? stat('Cards paid off', debtFree ? monthLabel(debtFree) : 'not in this plan', plan ? 'using your saved payoff plan' : 'paying minimums only', debtFree ? 'pos' : 'neg') : null),
-          ...warnings.map((w) => note(w, w.includes('below zero') ? 'danger' : 'tip')),
-          cards.length && !plan ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.go('card-payoff') }, 'Make a card payoff plan')) : null,
-          allAccounts.length > accounts.length ? h('small', { class: 'hint' }, `Accounts in other currencies than ${cur} are left out.`) : null),
-        h('section', { class: 'card' }, h('h2', {}, 'Month by month'),
-          table(['Month', 'Income', 'Spending', 'Card payments', 'Cash', 'Debt', 'Net worth'], rows.map((r, i) => [
+            stat(t('Net worth by {month}', { month: monthLabel(months) }), ctx.money(last.netWorth, cur), t('{change} from today', { change: `${last.netWorth >= startNet ? '+' : ''}${ctx.money(last.netWorth - startNet, cur)}` }), last.netWorth >= startNet ? 'pos' : 'neg'),
+            stat(t('Left over each month'), ctx.money(avgNet, cur), t('on average, after spending and card payments'), avgNet >= 0 ? 'pos' : 'neg'),
+            stat(t('Lowest cash'), ctx.money(low.cash, cur), monthLabel(rows.indexOf(low) + 1), low.cash < 0 ? 'neg' : ''),
+            cards.length ? stat(t('Cards paid off'), debtFree ? monthLabel(debtFree) : t('not in this plan'), plan ? t('using your saved payoff plan') : t('paying minimums only'), debtFree ? 'pos' : 'neg') : null),
+          ...warnings.map((w) => note(engineText(w), w.includes('below zero') ? 'danger' : 'tip')),
+          cards.length && !plan ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.go('card-payoff') }, t('Make a card payoff plan'))) : null,
+          allAccounts.length > accounts.length ? h('small', { class: 'hint' }, t('Accounts in currencies other than {currency} are left out.', { currency: cur })) : null),
+        h('section', { class: 'card' }, h('h2', {}, t('Month by month')),
+          table([t('Month'), t('Income'), t('Spending'), t('Card payments'), t('Cash'), t('Debt'), t('Net worth')], rows.map((r, i) => [
             monthLabel(i + 1), ctx.money(r.income, cur), ctx.money(r.expenses, cur), ctx.money(r.debtPayments, cur),
             ctx.money(r.cash, cur), ctx.money(r.debt, cur), ctx.money(r.netWorth, cur)]))),
-        h('p', { class: 'hint' }, 'Savings grow at each account’s APY and investments at the yearly return you entered on the account. Loans stay flat; add their payments to bills.'),
+        h('p', { class: 'hint' }, t('Savings grow at each account’s APY and investments at the yearly return you entered on the account. Loans stay flat; add their payments to bills.')),
       );
     };
     live(form, compute);
 
     if (!accounts.length && !incomes.length) {
-      fill(root, h('header', { class: 'page-head' }, h('h1', {}, 'Forecast')),
-        h('div', { class: 'empty' }, h('p', {}, 'Add your accounts and income first, then come back to see where your money is heading.'),
+      fill(root, h('header', { class: 'page-head' }, h('h1', {}, t('Forecast'))),
+        h('div', { class: 'empty' }, h('p', {}, t('Add your accounts and income first, then come back to see where your money is heading.')),
           h('div', { class: 'actions', style: 'justify-content:center' },
-            h('button', { class: 'btn primary', onclick: () => ctx.go('accounts') }, 'Add accounts'),
-            h('button', { class: 'btn', onclick: () => ctx.go('income') }, 'Add income'))));
+            h('button', { class: 'btn primary', onclick: () => ctx.go('accounts') }, t('Add accounts')),
+            h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income')))));
       return;
     }
     compute();
-    fill(root, h('header', { class: 'page-head' }, h('h1', {}, 'Forecast')),
-      h('p', { class: 'muted' }, 'Where your money is heading if things stay the same, starting from today’s balances.'),
+    fill(root, h('header', { class: 'page-head' }, h('h1', {}, t('Forecast'))),
+      h('p', { class: 'muted' }, t('Where your money is heading if things stay the same, starting from today’s balances.')),
       form, out);
   },
 };

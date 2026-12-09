@@ -3,7 +3,7 @@
  */
 import type { DB } from '../../lib/db';
 import type { Account, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
-import { DEFAULT_CATEGORIES } from './categorize';
+import { localDefaultCategories } from './categoryNames';
 
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 
@@ -47,7 +47,7 @@ export function repoFromDb(db: DB): StatementsRepo {
 export async function ensureCategories(repo: StatementsRepo): Promise<Category[]> {
   const existing = await repo.categories();
   if (existing.length) return existing;
-  const fresh = DEFAULT_CATEGORIES.map((c) => ({ ...c, monthlyBudget: 0 }));
+  const fresh = localDefaultCategories().map((c) => ({ ...c, monthlyBudget: 0 }));
   await repo.putCategories(fresh);
   return fresh;
 }

@@ -2,6 +2,7 @@
 import './calculators.css';
 import { h } from '../../lib/dom';
 import { centsToInput, parseMoney, parsePercent } from '../../lib/money';
+import { locale, tn } from '../../lib/i18n';
 
 export type Out = Node | string | null | false | undefined;
 
@@ -57,14 +58,14 @@ export function note(text: string, kind: 'tip' | 'danger' = 'tip'): HTMLElement 
 /** "in 1 year 3 months" style duration. */
 export function duration(months: number): string {
   const y = Math.floor(months / 12), m = months % 12;
-  const parts = [y ? `${y} year${y > 1 ? 's' : ''}` : '', m ? `${m} month${m > 1 ? 's' : ''}` : ''].filter(Boolean);
-  return parts.join(' ') || '0 months';
+  const parts = [y ? tn(y, '{n} year', '{n} years') : '', m ? tn(m, '{n} month', '{n} months') : ''].filter(Boolean);
+  return parts.join(' ') || tn(0, '{n} month', '{n} months');
 }
 
 /** Month name `offset` months after the current month, e.g. "Mar 2027". */
 export function monthLabel(offset: number, from = new Date()): string {
   const d = new Date(from.getFullYear(), from.getMonth() + offset, 1);
-  return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return d.toLocaleDateString(locale(), { month: 'short', year: 'numeric' });
 }
 
 export function table(head: string[], rows: (string | number)[][], numericFrom = 1): HTMLElement {
@@ -85,3 +86,4 @@ export function segmented(name: string, options: [string, string][], value: stri
   }
   return wrap;
 }
+

@@ -4,24 +4,25 @@ import { fill, h, field, moneyInput, select, sheet } from '../lib/dom';
 import { centsToInput, monthlyIncome, parseMoney, PERIODS_PER_YEAR } from '../lib/money';
 import { newId, nowISO } from '../lib/id';
 import { CURRENCIES } from '../lib/currencies';
+import { t, tn } from '../lib/i18n';
 
 export const FREQ_LABELS: Record<IncomeFrequency, string> = {
-  weekly: 'Every week',
-  biweekly: 'Every 2 weeks',
-  semimonthly: 'Twice a month',
-  monthly: 'Every month',
-  annual: 'Every year',
-  once: 'One time',
+  weekly: t('Every week'),
+  biweekly: t('Every 2 weeks'),
+  semimonthly: t('Twice a month'),
+  monthly: t('Every month'),
+  annual: t('Every year'),
+  once: t('One time'),
 };
 
 function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved: () => void, defaultCurrency: string) {
   const i = existing;
-  const name = h('input', { name: 'name', value: i?.name ?? '', placeholder: 'e.g. Salary, Side job', autocomplete: 'off' });
+  const name = h('input', { name: 'name', value: i?.name ?? '', placeholder: t('e.g. Salary, Side job'), autocomplete: 'off' });
   const amount = moneyInput('amount', centsToInput(i?.amount));
   const freq = select('frequency', Object.entries(FREQ_LABELS) as [string, string][], i?.frequency ?? 'biweekly');
-  const basis = select('basis', [['net', 'Take-home (after tax)'], ['gross', 'Before tax (gross)']], i?.basis ?? 'net');
+  const basis = select('basis', [['net', t('Take-home (after tax)')], ['gross', t('Before tax (gross)')]], i?.basis ?? 'net');
   const cur = select('currency', CURRENCIES.map((c) => [c, c]), i?.currency ?? defaultCurrency);
-  const acct = select('account', [['', 'Not set']], i?.depositAccountId ?? '');
+  const acct = select('account', [['', t('Not set')]], i?.depositAccountId ?? '');
   const start = h('input', { name: 'start', type: 'date', value: i?.startDate ?? '' });
   const end = h('input', { name: 'end', type: 'date', value: i?.endDate ?? '' });
   const err = h('p', { class: 'error', role: 'alert' });
@@ -30,26 +31,26 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   });
 
   const form = h('form', { class: 'form', novalidate: true },
-    field('Name', name),
-    h('div', { class: 'row2' }, field('Amount each time', amount), field('Currency', cur)),
-    field('How often', freq), field('Amount is', basis, 'Take-home pay gives the most accurate budget.'),
-    field('Paid into', acct),
-    h('div', { class: 'row2' }, field('Starts', start), field('Ends', end)),
+    field(t('Name'), name),
+    h('div', { class: 'row2' }, field(t('Amount each time'), amount), field(t('Currency'), cur)),
+    field(t('How often'), freq), field(t('Amount is'), basis, t('Take-home pay gives the most accurate budget.')),
+    field(t('Paid into'), acct),
+    h('div', { class: 'row2' }, field(t('Starts'), start), field(t('Ends'), end)),
     err,
     h('div', { class: 'actions' },
       i ? h('button', { type: 'button', class: 'btn danger-outline', onclick: async () => {
-        if (!confirm(`Delete "${i.name}"?`)) return;
-        await ctx.db.delete('incomes', i.id); s.close(); ctx.toast('Income deleted'); onSaved();
-      } }, 'Delete') : null,
-      h('button', { type: 'submit', class: 'btn primary' }, i ? 'Save' : 'Add income')));
+        if (!confirm(t('Delete “{name}”?', { name: i.name }))) return;
+        await ctx.db.delete('incomes', i.id); s.close(); ctx.toast(t('Income deleted')); onSaved();
+      } }, t('Delete')) : null,
+      h('button', { type: 'submit', class: 'btn primary' }, i ? t('Save') : t('Add income'))));
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const amt = parseMoney(amount.value);
     const problems: string[] = [];
-    if (!name.value.trim()) problems.push('Enter a name.');
-    if (amt === null || amt <= 0) problems.push('Enter an amount above zero, e.g. 2400.00');
-    if (start.value && end.value && end.value < start.value) problems.push('End date is before start date.');
+    if (!name.value.trim()) problems.push(t('Enter a name.'));
+    if (amt === null || amt <= 0) problems.push(t('Enter an amount above zero, e.g. 2400.00'));
+    if (start.value && end.value && end.value < start.value) problems.push(t('End date is before start date.'));
     if (problems.length) { err.textContent = problems.join(' '); return; }
     const now = nowISO();
     await ctx.db.put('incomes', {
@@ -58,16 +59,16 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
       startDate: start.value || undefined, endDate: end.value || undefined, createdAt: i?.createdAt ?? now, updatedAt: now,
     });
     s.close();
-    ctx.toast(i ? 'Saved' : 'Income added');
+    ctx.toast(i ? t('Saved') : t('Income added'));
     onSaved();
   });
-  const s = sheet(i ? 'Edit income' : 'Add income', form);
+  const s = sheet(i ? t('Edit income') : t('Add income'), form);
   if (!i) setTimeout(() => name.focus(), 250);
 }
 
 export const incomeView: FeatureModule = {
   id: 'income',
-  title: 'Income',
+  get title() { return t('Income'); },
   icon: '💵',
   placement: 'tab',
   async render(root, ctx) {
@@ -79,18 +80,18 @@ export const incomeView: FeatureModule = {
       const net = sum('net'), gross = sum('gross');
       const yearly = (basis: 'net' | 'gross') => inBase.filter((i) => i.basis === basis).reduce((t, i) => t + i.amount * PERIODS_PER_YEAR[i.frequency], 0);
       fill(root, 
-        h('header', { class: 'page-head' }, h('h1', {}, 'Income'),
-          h('button', { class: 'btn primary', onclick: () => incomeForm(ctx, undefined, draw, settings.baseCurrency) }, '+ Add')),
+        h('header', { class: 'page-head' }, h('h1', {}, t('Income')),
+          h('button', { class: 'btn primary', onclick: () => incomeForm(ctx, undefined, draw, settings.baseCurrency) }, t('+ Add'))),
         list.length === 0
-          ? h('div', { class: 'empty' }, h('p', {}, 'Add your paychecks and other regular income.'),
-              h('p', { class: 'muted' }, 'This is used for budgets, forecasts and payoff plans.'))
+          ? h('div', { class: 'empty' }, h('p', {}, t('Add your paychecks and other regular income.')),
+              h('p', { class: 'muted' }, t('This is used for budgets, forecasts and payoff plans.')))
           : h('section', { class: 'card stats' },
-              net ? h('div', {}, h('small', { class: 'muted' }, 'Monthly take-home'), h('strong', { class: 'big' }, ctx.money(net, settings.baseCurrency)), h('small', { class: 'muted' }, `${ctx.money(yearly('net'), settings.baseCurrency)} a year`)) : null,
-              gross ? h('div', {}, h('small', { class: 'muted' }, 'Monthly before tax'), h('strong', { class: 'big' }, ctx.money(gross, settings.baseCurrency)), h('small', { class: 'muted' }, `${ctx.money(yearly('gross'), settings.baseCurrency)} a year`)) : null,
-              inBase.length < list.length ? h('small', { class: 'muted' }, `${list.length - inBase.length} income(s) in other currencies not included.`) : null),
+              net ? h('div', {}, h('small', { class: 'muted' }, t('Monthly take-home')), h('strong', { class: 'big' }, ctx.money(net, settings.baseCurrency)), h('small', { class: 'muted' }, t('{amount} a year', { amount: ctx.money(yearly('net'), settings.baseCurrency) }))) : null,
+              gross ? h('div', {}, h('small', { class: 'muted' }, t('Monthly before tax')), h('strong', { class: 'big' }, ctx.money(gross, settings.baseCurrency)), h('small', { class: 'muted' }, t('{amount} a year', { amount: ctx.money(yearly('gross'), settings.baseCurrency) }))) : null,
+              inBase.length < list.length ? h('small', { class: 'muted' }, tn(list.length - inBase.length, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
         list.length ? h('section', { class: 'card' }, h('ul', { class: 'list' }, list.map((i) =>
           h('li', {}, h('button', { class: 'row', onclick: () => incomeForm(ctx, i, draw, settings.baseCurrency) },
-            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${FREQ_LABELS[i.frequency]} · ${i.basis === 'net' ? 'take-home' : 'before tax'}`)),
+            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${FREQ_LABELS[i.frequency]} · ${i.basis === 'net' ? t('take-home') : t('before tax')}`)),
             h('span', { class: 'amount pos' }, ctx.money(i.amount, i.currency))))))) : null,
       );
     };

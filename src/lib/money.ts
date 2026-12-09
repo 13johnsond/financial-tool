@@ -1,8 +1,31 @@
+import { locale } from './i18n';
 import type { Account, AccountType, Cents, IncomeFrequency, IncomeSource } from './types';
 
-/** Parse user-typed money ("$1,234.56", "-12", "1 234,5" is NOT supported) into integer cents. Returns null if invalid. */
+/**
+ * Clean up a typed number so both "1,234.56" (US/Mexico) and "1.234,56" or "12,50" (Spain, Spanish
+ * iPhone keyboards) read correctly. Returns plain "1234.56" style text (not yet validated).
+ * Rules: with both separators, the last one is the decimal point. A lone comma followed by 1 or 2
+ * digits is a decimal comma ("12,5"); otherwise commas group thousands ("1,234"). Several dots are
+ * thousands ("1.234.567").
+ */
+export function normalizeDecimal(input: string): string {
+  let s = input.trim().replace(/[$€£¥\s\u00a0\u202f]/g, '');
+  const lastComma = s.lastIndexOf(','), lastDot = s.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    s = lastComma > lastDot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  } else if (lastComma >= 0) {
+    const single = s.indexOf(',') === lastComma;
+    const after = s.length - lastComma - 1;
+    s = single && after >= 1 && after <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+  } else if (lastDot >= 0 && s.indexOf('.') !== lastDot && /^[-+]?\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replace(/\./g, '');
+  }
+  return s;
+}
+
+/** Parse user-typed money ("$1,234.56", "-12", "12,50", "1.234,56") into integer cents. Returns null if invalid. */
 export function parseMoney(input: string): Cents | null {
-  const s = input.trim().replace(/[$€£¥,\s]/g, '');
+  const s = normalizeDecimal(input);
   if (s === '') return null;
   if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   const neg = s.startsWith('-');
@@ -29,9 +52,9 @@ export function formatMoney(c: Cents, currency = 'USD'): string {
   let f = fmtCache.get(currency);
   if (!f) {
     try {
-      f = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+      f = new Intl.NumberFormat(locale(), { style: 'currency', currency });
     } catch {
-      f = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+      f = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'USD' });
     }
     fmtCache.set(currency, f);
   }
@@ -39,7 +62,7 @@ export function formatMoney(c: Cents, currency = 'USD'): string {
 }
 
 export function parsePercent(input: string): number | null {
-  const s = input.trim().replace(/[%\s]/g, '');
+  const s = normalizeDecimal(input.replace(/%/g, ''));
   if (s === '') return null;
   const n = Number(s);
   if (!Number.isFinite(n) || n < 0 || n > 1000) return null;

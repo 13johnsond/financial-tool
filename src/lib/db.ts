@@ -2,6 +2,7 @@
  * On-device storage (IndexedDB). Nothing here ever leaves the device.
  * Bump DB_VERSION and add a step in upgrade() to change the schema; never delete user data in an upgrade.
  */
+import { t } from './i18n';
 import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, Transaction } from './types';
 
 export const DB_NAME = 'financial-tool';
@@ -72,7 +73,7 @@ export class DB {
         resolve(new DB(db));
       };
       r.onerror = () => reject(r.error);
-      r.onblocked = () => reject(new Error('Close other tabs of this app and try again.'));
+      r.onblocked = () => reject(new Error(t('Close other tabs of this app and try again.')));
     });
   }
 
@@ -174,17 +175,17 @@ export class DB {
 export function validateBackup(b: unknown): asserts b is BackupFile {
   const x = b as BackupFile;
   if (!x || typeof x !== 'object' || x.app !== 'financial-tool' || typeof x.data !== 'object' || x.data === null) {
-    throw new Error('This file is not a Financial Tool backup.');
+    throw new Error(t('This file is not a Financial Tool backup.'));
   }
   if (typeof x.schemaVersion !== 'number' || x.schemaVersion > DB_VERSION) {
-    throw new Error('This backup was made by a newer version of the app. Update the app first.');
+    throw new Error(t('This backup was made by a newer version of the app. Update the app first.'));
   }
   for (const n of STORE_NAMES) {
     const arr = x.data[n];
-    if (arr !== undefined && !Array.isArray(arr)) throw new Error(`Backup is damaged (${n}).`);
+    if (arr !== undefined && !Array.isArray(arr)) throw new Error(t('Backup is damaged ({part}).', { part: n }));
     const key = n === 'settings' ? 'key' : 'id';
     for (const v of arr ?? []) {
-      if (!v || typeof v !== 'object' || typeof (v as unknown as Record<string, unknown>)[key] !== 'string') throw new Error(`Backup is damaged (${n}).`);
+      if (!v || typeof v !== 'object' || typeof (v as unknown as Record<string, unknown>)[key] !== 'string') throw new Error(t('Backup is damaged ({part}).', { part: n }));
     }
   }
 }

@@ -11,17 +11,21 @@ import { settingsView } from './views/settings';
 import { moreView } from './views/more';
 import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
+import { lang, t } from './lib/i18n';
 
 const MAX_TABS = 5;
 
 async function start() {
   const app = document.getElementById('app')!;
+  document.documentElement.lang = lang();
+  // Name used when adding to the Home Screen.
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', t('Finances'));
   let db: DB;
   try {
     db = await DB.open();
   } catch (e) {
-    app.replaceChildren(h('div', { class: 'fatal' }, h('h1', {}, 'Storage unavailable'),
-      h('p', {}, 'This browser is blocking on-device storage (private browsing can do this). Open the app in a normal Safari or Chrome window.'),
+    app.replaceChildren(h('div', { class: 'fatal' }, h('h1', {}, t('Storage unavailable')),
+      h('p', {}, t('This browser is blocking on-device storage (private browsing can do this). Open the app in a normal Safari or Chrome window.')),
       h('p', { class: 'muted small' }, String((e as Error)?.message ?? e))));
     return;
   }
@@ -36,7 +40,7 @@ async function start() {
 
   const main = h('main', { id: 'view', tabindex: -1 });
   const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
-  const nav = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, tabs.map((t) =>
+  const nav = h('nav', { class: 'tabbar', 'aria-label': t('Main') }, tabs.map((t) =>
     h('a', { href: `#/${t.id}`, 'data-id': t.id }, h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, t.icon), h('span', {}, t.title))));
   app.replaceChildren(main, nav, toastEl);
 
@@ -72,11 +76,11 @@ async function start() {
       cleanup = c;
     } catch (e) {
       console.error(e);
-      root.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Something went wrong'), h('p', { class: 'small' }, String((e as Error)?.message ?? e))));
+      root.replaceChildren(h('div', { class: 'card' }, h('h2', {}, t('Something went wrong')), h('p', { class: 'small' }, String((e as Error)?.message ?? e))));
     }
     if (my !== seq) return;
     main.replaceChildren(root);
-    document.title = `${mod.title} · Finances`;
+    document.title = `${mod.title} · ${t('Finances')}`;
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
@@ -87,7 +91,7 @@ async function start() {
   registerSW({
     immediate: true,
     onNeedRefresh() {},
-    onOfflineReady() { ctx.toast('Ready to work offline'); },
+    onOfflineReady() { ctx.toast(t('Ready to work offline')); },
   });
 }
 
