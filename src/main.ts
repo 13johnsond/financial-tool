@@ -1,4 +1,5 @@
 import './styles.css';
+import './lock.css';
 import { registerSW } from 'virtual:pwa-register';
 import { DB } from './lib/db';
 import { h } from './lib/dom';
@@ -11,7 +12,9 @@ import { settingsView } from './views/settings';
 import { moreView } from './views/more';
 import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
-import { lang, t } from './lib/i18n';
+import { lang, langPref, setLangPref, t } from './lib/i18n';
+import { loadLock, saveLock, shouldRelock } from './lib/lock';
+import { showLockScreen } from './views/lock';
 
 const MAX_TABS = 5;
 
@@ -29,6 +32,18 @@ async function start() {
       h('p', { class: 'muted small' }, String((e as Error)?.message ?? e))));
     return;
   }
+
+  // App lock: nothing with financial data is drawn until the passcode is entered.
+  const eraseEverything = async () => {
+    await db.eraseAll();
+    const keepLang = langPref();
+    localStorage.clear();
+    setLangPref(keepLang);
+    saveLock(null);
+  };
+  const initialLock = loadLock();
+  if (initialLock) await showLockScreen(initialLock, eraseEverything);
+  if (!(await db.getSetting<string | null>('firstUseAt', null))) await db.setSetting('firstUseAt', new Date().toISOString());
 
   const modTabs = featureModules.filter((m) => m.placement === 'tab');
   const tabs: FeatureModule[] = [homeView, accountsView, incomeView, ...modTabs].slice(0, MAX_TABS - 1);
@@ -85,6 +100,32 @@ async function start() {
   }
   window.addEventListener('hashchange', route);
   await route();
+
+  // Lock again after the app has been in the background (Settings > App lock > Lock after).
+  let hiddenAt: number | null = null;
+  let locking = false;
+  document.addEventListener('visibilitychange', async () => {
+    const cfg = loadLock();
+    if (document.visibilityState === 'hidden') {
+      if (cfg) { hiddenAt = Date.now(); document.body.classList.add('privacy-cover'); }
+      return;
+    }
+    if (locking) return;
+    if (shouldRelock(cfg, hiddenAt, Date.now())) {
+      locking = true;
+      if (typeof cleanup === 'function') cleanup();
+      cleanup = undefined;
+      seq++;
+      main.replaceChildren();
+      document.querySelectorAll('.sheet-wrap').forEach((el) => el.remove());
+      document.body.classList.remove('privacy-cover');
+      await showLockScreen(cfg!, eraseEverything);
+      locking = false;
+      await route();
+    }
+    hiddenAt = null;
+    document.body.classList.remove('privacy-cover');
+  });
 
   if (isStandalone()) void requestPersistence();
 
