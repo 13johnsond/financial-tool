@@ -3,6 +3,7 @@
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Account, Category, ImportBatch } from '../../lib/types';
+import { decideBalanceUpdate, undoBalance, type BalanceDecision } from './accountBalance';
 import { parseStatement, type StatementRegion } from './parseStatement';
 import { buildImport, type ImportPreview } from './importStatement';
 import { readStatementFile, NeedsPasswordError } from './loadPdf';
@@ -127,6 +128,43 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
     for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, statementWarning(w)));
     wrap.append(banner);
 
+    // Account balance from the statement's closing balance (newer statements only).
+    const balBox = h('input', { type: 'checkbox', 'aria-label': t('Update the account balance') });
+    const balText = h('span', {});
+    const balCard = h('div', { class: 'st-card' }, h('label', { class: 'st-row' }, balText, balBox));
+    let decision: BalanceDecision = { kind: 'no-balance' };
+    let userTouchedBal = false;
+    balBox.addEventListener('change', () => { userTouchedBal = true; });
+    const owed = account.type === 'credit_card' || account.type === 'loan';
+    const updateBalance = () => {
+      const r = p.reconciliation;
+      const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
+      decision = decideBalanceUpdate({
+        account, closing: r?.closing, periodEnd: p.batch.periodEnd, statementCurrency: p.statementCurrency,
+        totalsMatch: !!r && r.expectedNet === net,
+      });
+      const canApply = decision.kind === 'update' || decision.kind === 'check-first';
+      balBox.hidden = !canApply;
+      if (!userTouchedBal) balBox.checked = decision.kind === 'update';
+      if (decision.kind === 'update' || decision.kind === 'check-first') {
+        const amount = ctx.money(decision.balance, account.currency);
+        balText.textContent = (owed
+          ? t('Update the amount owed on {account} to {amount} as of {date}', { account: account.name, amount, date: decision.asOf })
+          : t('Update the balance of {account} to {amount} as of {date}', { account: account.name, amount, date: decision.asOf }))
+          + (decision.kind === 'check-first' ? ` ${t('(the totals do not match yet, so check before ticking this)')}` : '');
+      } else if (decision.kind === 'older') {
+        balText.textContent = t('The account balance stays as it is: this statement is older than the balance you have ({date}).', { date: account.balanceAsOf });
+      } else if (decision.kind === 'same') {
+        balText.textContent = t('The account balance already matches this statement.');
+      } else if (decision.kind === 'currency') {
+        balText.textContent = t('The account balance stays as it is: the statement is in a different currency.');
+      } else {
+        balText.textContent = t('The account balance stays as it is: no closing balance was found on this statement.');
+      }
+    };
+    updateBalance();
+    wrap.append(balCard);
+
     const list = h('div', { class: 'st-card' });
     list.append(h('p', { class: 'st-muted' }, t('Tap an amount to switch money in / money out. Highlighted rows were hard to read.')));
     for (const r of p.rows) {
@@ -138,6 +176,7 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
         amt.textContent = ctx.money(r.tx.amount, account.currency);
         amt.classList.toggle('st-in', r.tx.amount > 0);
         updateRecon();
+        updateBalance();
       });
       const sel = categorySelect(categories, r.tx.categoryId);
       sel.addEventListener('change', () => { r.tx.categoryId = sel.value; touched.add(r.tx.id); });
@@ -162,6 +201,15 @@ function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, 
         const m = await repo.manualIds();
         for (const id of touched) if (include.get(id)) m.add(id);
         await repo.setManualIds(m);
+      }
+      if (balBox.checked && !balBox.hidden && (decision.kind === 'update' || decision.kind === 'check-first')) {
+        // Re-read the account so nothing edited meanwhile is lost.
+        const fresh = (await repo.accounts()).find((a) => a.id === account.id);
+        if (fresh) {
+          await repo.setBalanceUndo(batch.id, { accountId: fresh.id, previousBalance: fresh.balance, previousAsOf: fresh.balanceAsOf,
+            appliedBalance: decision.balance, appliedAsOf: decision.asOf });
+          await repo.putAccount({ ...fresh, balance: decision.balance, balanceAsOf: decision.asOf, updatedAt: new Date().toISOString() });
+        }
       }
       ctx.toast(tn(txs.length, 'Saved {n} transaction', 'Saved {n} transactions'));
       resolve(true);
@@ -193,6 +241,13 @@ async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Ac
       const ids = (await repo.transactions()).filter((t) => t.importBatchId === b.id).map((t) => t.id);
       await repo.deleteTransactions(ids);
       await repo.deleteBatch(b.id);
+      const u = await repo.balanceUndo(b.id);
+      if (u) {
+        const acct = (await repo.accounts()).find((a) => a.id === u.accountId);
+        const back = acct ? undoBalance(acct, u) : null;
+        if (acct && back) await repo.putAccount({ ...acct, ...back, updatedAt: new Date().toISOString() });
+        await repo.setBalanceUndo(b.id, null);
+      }
       ctx.toast(tn(ids.length, 'Removed {n} transaction', 'Removed {n} transactions'));
       refresh();
     });
