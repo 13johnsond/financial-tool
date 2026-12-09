@@ -1,5 +1,6 @@
 import type { FeatureModule } from '../lib/module';
-import { fill, h } from '../lib/dom';
+import { field, fill, h, select } from '../lib/dom';
+import { CURRENCIES } from '../lib/currencies';
 import { computeTotals, monthlyIncome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { t, tn } from '../lib/i18n';
@@ -15,6 +16,12 @@ export const homeView: FeatureModule = {
     const tot = computeTotals(accounts, cur);
     const monthlyNet = incomes.filter((i) => i.currency === cur && i.basis === 'net').reduce((s, i) => s + monthlyIncome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
+    // First launch: pick the main currency up front. Not guessed from the region (people abroad often keep their home currency).
+    const baseCurrencyPicker = () => {
+      const sel = select('baseCurrency', CURRENCIES.map((c) => [c, c]), cur);
+      sel.addEventListener('change', async () => { await ctx.db.saveSettings({ baseCurrency: sel.value }); ctx.toast(t('Main currency saved')); });
+      return field(t('Main currency'), sel, t('Totals and budgets use this currency. You can change it any time in Settings.'));
+    };
     const stat = (label: string, value: string, cls = '', sub?: string) =>
       h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), h('strong', { class: `big ${cls}` }, value), sub ? h('small', { class: 'muted' }, sub) : null);
 
@@ -25,6 +32,7 @@ export const homeView: FeatureModule = {
         ? h('section', { class: 'card welcome' },
             h('h2', {}, t('Welcome')),
             h('p', {}, t('Everything you enter is saved only on this device. Nothing is uploaded, and there are no accounts, ads or tracking.')),
+            baseCurrencyPicker(),
             h('div', { class: 'actions' },
               h('button', { class: 'btn primary', onclick: () => ctx.go('accounts') }, t('Add an account')),
               h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income'))))

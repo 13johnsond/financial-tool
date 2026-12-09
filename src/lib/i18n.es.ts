@@ -183,6 +183,7 @@ export const ES: Record<string, string> = {
   'General': 'General',
   'Main currency': 'Moneda principal',
   'Totals are shown in this currency.': 'Los totales se muestran en esta moneda.',
+  'Totals and budgets use this currency. You can change it any time in Settings.': 'Los totales y presupuestos usan esta moneda. Puedes cambiarla cuando quieras en Ajustes.',
   'Allow downloading exchange rates': 'Permitir descargar tipos de cambio',
   'Off: you type rates in yourself.': 'Desactivado: escribes tú los tipos de cambio.',
   'Backup': 'Copia de seguridad',
