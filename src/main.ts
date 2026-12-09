@@ -1,0 +1,94 @@
+import './styles.css';
+import { registerSW } from 'virtual:pwa-register';
+import { DB } from './lib/db';
+import { h } from './lib/dom';
+import { formatMoney } from './lib/money';
+import type { AppContext, FeatureModule } from './lib/module';
+import { homeView } from './views/home';
+import { accountsView } from './views/accounts';
+import { incomeView } from './views/income';
+import { settingsView } from './views/settings';
+import { moreView } from './views/more';
+import { featureModules } from './modules';
+import { requestPersistence, isStandalone } from './lib/install';
+
+const MAX_TABS = 5;
+
+async function start() {
+  const app = document.getElementById('app')!;
+  let db: DB;
+  try {
+    db = await DB.open();
+  } catch (e) {
+    app.replaceChildren(h('div', { class: 'fatal' }, h('h1', {}, 'Storage unavailable'),
+      h('p', {}, 'This browser is blocking on-device storage (private browsing can do this). Open the app in a normal Safari or Chrome window.'),
+      h('p', { class: 'muted small' }, String((e as Error)?.message ?? e))));
+    return;
+  }
+
+  const modTabs = featureModules.filter((m) => m.placement === 'tab');
+  const tabs: FeatureModule[] = [homeView, accountsView, incomeView, ...modTabs].slice(0, MAX_TABS - 1);
+  const overflow = [...[homeView, accountsView, incomeView, ...modTabs].slice(MAX_TABS - 1)];
+  const moreItems = () => [...overflow, ...featureModules.filter((m) => m.placement === 'more'), settingsView];
+  const more = moreView(moreItems);
+  tabs.push(more);
+  const all = new Map<string, FeatureModule>([...tabs, ...moreItems()].map((m) => [m.id, m]));
+
+  const main = h('main', { id: 'view', tabindex: -1 });
+  const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
+  const nav = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, tabs.map((t) =>
+    h('a', { href: `#/${t.id}`, 'data-id': t.id }, h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, t.icon), h('span', {}, t.title))));
+  app.replaceChildren(main, nav, toastEl);
+
+  let toastTimer = 0;
+  const ctx: AppContext = {
+    db,
+    toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
+    },
+    go(id) {
+      if (location.hash === `#/${id}`) void route(); else location.hash = `#/${id}`;
+    },
+    money: (c, cur = 'USD') => formatMoney(c, cur),
+  };
+
+  let cleanup: void | (() => void);
+  let seq = 0;
+  async function route() {
+    const id = location.hash.replace(/^#\/?/, '') || 'home';
+    const mod = all.get(id) ?? homeView;
+    const my = ++seq;
+    if (typeof cleanup === 'function') cleanup();
+    cleanup = undefined;
+    const tabId = tabs.some((t) => t.id === mod.id) ? mod.id : 'more';
+    nav.querySelectorAll('a').forEach((a) => a.toggleAttribute('aria-current', a.dataset.id === tabId));
+    const root = h('div', { class: 'view' });
+    try {
+      const c = await mod.render(root, ctx);
+      if (my !== seq) { if (typeof c === 'function') c(); return; }
+      cleanup = c;
+    } catch (e) {
+      console.error(e);
+      root.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Something went wrong'), h('p', { class: 'small' }, String((e as Error)?.message ?? e))));
+    }
+    if (my !== seq) return;
+    main.replaceChildren(root);
+    document.title = `${mod.title} · Finances`;
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  await route();
+
+  if (isStandalone()) void requestPersistence();
+
+  registerSW({
+    immediate: true,
+    onNeedRefresh() {},
+    onOfflineReady() { ctx.toast('Ready to work offline'); },
+  });
+}
+
+void start();

@@ -1,0 +1,20 @@
+.calc-table-wrap { overflow-x: auto; margin: 0 -16px; -webkit-overflow-scrolling: touch; }
+.calc-table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.calc-table th, .calc-table td { padding: 8px 12px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); }
+.calc-table th { color: var(--muted); font-weight: 600; border-top: 0; }
+.calc-table .num { text-align: right; }
+.calc-note { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; background: var(--surface2); }
+.calc-note.tip { border-left: 3px solid var(--warn); }
+.calc-note.danger { border-left: 3px solid var(--neg); }
+.segmented { display: flex; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label { flex: 1; text-align: center; padding: 8px 6px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; min-height: 36px; }
+.segmented input:checked + label { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px #0003; }
+.segmented input:focus-visible + label { outline: 2px solid var(--accent); }
+.calc-section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 4px 8px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.calc-list { list-style: none; margin: 0; padding: 0; }
+.calc-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.calc-list li:first-child { border-top: 0; }
+.calc-list .amount { white-space: normal; text-align: right; }
+.card .calc-remove { position: static; }

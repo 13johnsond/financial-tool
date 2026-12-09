@@ -1,0 +1,39 @@
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+// Relative base so the built app works from any folder or host (GitHub Pages, Netlify, a USB stick served locally...).
+export default defineConfig({
+  base: './',
+  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.1.0') },
+  build: { target: 'es2020', sourcemap: false },
+  plugins: [
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: false, // registered manually in src/main.ts
+      includeAssets: ['icons/*.png', 'icons/*.svg'],
+      manifest: {
+        name: 'Financial Tool',
+        short_name: 'Finances',
+        description: 'Private personal finance planner. Your data stays on this device.',
+        start_url: './',
+        scope: './',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#0f1720',
+        theme_color: '#0f1720',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,mjs,wasm}'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        navigateFallback: 'index.html',
+        // Never cache anything cross-origin (exchange rates are cached by the app itself, in IndexedDB).
+        runtimeCaching: [],
+      },
+    }),
+  ],
+});

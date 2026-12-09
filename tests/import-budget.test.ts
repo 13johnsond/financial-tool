@@ -1,0 +1,209 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { extractLines, type TextLine } from '../src/modules/import-budget/extractText.ts';
+import { parseStatement, parseMoney } from '../src/modules/import-budget/parseStatement.ts';
+import { categorize, normalizeMerchant, recategorize, suggestRuleText, DEFAULT_CATEGORIES } from '../src/modules/import-budget/categorize.ts';
+import { buildImport } from '../src/modules/import-budget/importStatement.ts';
+import { summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
+import type { Category, Transaction } from '../src/lib/types.ts';
+
+// Small expect() over node:assert so these tests read like the originals.
+function subset(actual: unknown, expected: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(expected)) assert.deepEqual((actual as Record<string, unknown>)?.[k], v, `property ${k}`);
+}
+const expect = (a: unknown) => ({
+  toBe: (b: unknown) => assert.equal(a, b),
+  toEqual: (b: unknown) => assert.deepEqual(a, b),
+  toBeNull: () => assert.equal(a, null),
+  toBeUndefined: () => assert.equal(a, undefined),
+  toHaveLength: (n: number) => assert.equal((a as unknown[]).length, n),
+  toMatch: (re: RegExp) => assert.match(String(a), re),
+  toMatchObject: (o: Record<string, unknown>) => subset(a, o),
+});
+
+const load = async (f: string) => extractLines(pdfjs as any, new Uint8Array(readFileSync(`tests/fixtures/statements/${f}`)));
+const lines = (...t: string[]): TextLine[] => t.map((text, i) => ({ page: 1, y: 700 - i * 12, cells: [], text }));
+let n = 0;
+const newId = () => `id${++n}`;
+const cats: Category[] = DEFAULT_CATEGORIES.map((c) => ({ ...c, monthlyBudget: 0 }));
+
+describe('parseMoney', () => {
+  it('reads common formats in cents', () => {
+    expect(parseMoney('$1,234.56')).toMatchObject({ cents: 123456, negativeMarker: false });
+    expect(parseMoney('-500.00')).toMatchObject({ cents: 50000, negativeMarker: true });
+    expect(parseMoney('(12.00)')).toMatchObject({ cents: 1200, negativeMarker: true });
+    expect(parseMoney('25.99 CR')).toMatchObject({ cents: 2599, creditMarker: true, negativeMarker: false });
+    expect(parseMoney('12.00-')).toMatchObject({ negativeMarker: true });
+    expect(parseMoney('0.10')!.cents).toBe(10); // no float error
+    expect(parseMoney('1203')).toBeNull(); // no cents => not money
+  });
+});
+
+describe('PDF fixtures (real pdf.js extraction)', () => {
+  it('credit card statement: signs, years, reconciliation', async () => {
+    const p = parseStatement(await load('card.pdf'));
+    expect(p.kind).toBe('credit-card');
+    expect(p.periodStart).toBe('2026-11-15');
+    expect(p.periodEnd).toBe('2026-12-14');
+    expect(p.transactions).toHaveLength(10);
+    expect(p.reconciliation?.ok).toBe(true);
+    const by = Object.fromEntries(p.transactions.map((t) => [t.description, t.amount]));
+    expect(by['PAYMENT THANK YOU']).toBe(50000);
+    expect(by['AMAZON.COM REFUND AMZN.COM/BILL WA']).toBe(2599);
+    expect(by["TRADER JOE'S #552 PORTLAND OR"]).toBe(-8412);
+    expect(by['INTEREST CHARGE ON PURCHASES']).toBe(-2115);
+    expect(p.transactions.some((t) => /total/i.test(t.description))).toBe(false);
+  });
+
+  it('checking statement with separate withdrawal/deposit columns and running balance', async () => {
+    const p = parseStatement(await load('checking.pdf'));
+    expect(p.kind).toBe('bank');
+    expect(p.periodEnd).toBe('2026-11-30');
+    expect(p.transactions).toHaveLength(9);
+    expect(p.transactions.every((t) => t.signBasis === 'column')).toBe(true);
+    expect(p.reconciliation).toMatchObject({ opening: 250000, closing: 311866, ok: true });
+    expect(p.transactions.filter((t) => t.amount > 0).map((t) => t.amount)).toEqual([215000, 215000]);
+  });
+
+  it('signed single amount column', async () => {
+    const p = parseStatement(await load('signed.pdf'));
+    expect(p.transactions.map((t) => [t.date, t.amount])).toEqual([['2026-12-03', -50000], ['2026-12-31', 3025]]);
+    expect(p.reconciliation?.ok).toBe(true);
+  });
+});
+
+describe('parseStatement on text lines', () => {
+  it('puts December purchases on a January statement in the previous year', () => {
+    const p = parseStatement(lines(
+      'Credit Limit $1,000.00', 'Statement closing date 01/14/2027', 'Previous Balance $0.00', 'New Balance $30.00',
+      '12/28 GROCERY OUTLET 10.00', '01/03 GROCERY OUTLET 20.00'));
+    expect(p.transactions.map((t) => t.date)).toEqual(['2026-12-28', '2027-01-03']);
+    expect(p.reconciliation?.ok).toBe(true);
+  });
+  it('flags a mismatch when a line is missing', () => {
+    const p = parseStatement(lines('Credit Limit', 'Closing Date 03/31/2026', 'Previous Balance 0.00', 'New Balance 50.00', '03/02 THING 10.00'));
+    expect(p.reconciliation).toMatchObject({ ok: false, difference: -4000 });
+    expect(p.warnings.join(' ')).toMatch(/do not add up/);
+  });
+  it('handles transaction + posting dates and month-name dates', () => {
+    const p = parseStatement(lines('Credit Limit', 'Closing Date 03/31/2026', '03/02 03/03 BOOKSTORE 10.00', 'Mar 5 CAFE 4.00'));
+    expect(p.transactions.map((t) => [t.date, t.description, t.amount])).toEqual([
+      ['2026-03-02', 'BOOKSTORE', -1000], ['2026-03-05', 'CAFE', -400]]);
+  });
+  it('reports a statement it cannot read', () => {
+    const p = parseStatement(lines('Hello', 'Nothing here'));
+    expect(p.transactions).toHaveLength(0);
+    expect(p.warnings.join(' ')).toMatch(/No transactions/);
+  });
+});
+
+describe('categorize', () => {
+  it('normalizes merchants', () => {
+    expect(normalizeMerchant('POS DEBIT 12/03 STARBUCKS STORE #1234 SEATTLE WA')).toBe('starbucks store seattle wa');
+    expect(suggestRuleText("TRADER JOE'S #552 PORTLAND OR")).toBe("trader joe's");
+  });
+  it('uses keywords, without false hits on short words', () => {
+    expect(categorize('RENT - OAK APARTMENTS', -1, []).categoryId).toBe('cat-rent');
+    expect(categorize('CHECKCARD 1124 PARENTS GIFT SHOP', -1, []).categoryId).toBe('cat-other');
+    expect(categorize('PAYMENT THANK YOU', 50000, []).categoryId).toBe('cat-transfer');
+    expect(categorize('ACME CORP PAYROLL', 1, []).categoryId).toBe('cat-income');
+    expect(categorize('SOME EMPLOYER', 100, []).categoryId).toBe('cat-income');
+  });
+  it('user rules beat keywords, longest rule first', () => {
+    const rules = [{ id: 'r1', match: 'amazon', categoryId: 'cat-groceries' }, { id: 'r2', match: 'amazon prime', categoryId: 'cat-entertainment' }];
+    expect(categorize('AMAZON.COM*AB12', -1, rules).categoryId).toBe('cat-groceries');
+    expect(categorize('AMAZON PRIME*XY', -1, rules)).toMatchObject({ categoryId: 'cat-entertainment', basis: 'user-rule' });
+  });
+  it('recategorize: one, similar, and remember', () => {
+    const tx = (id: string, d: string, cat: string): Transaction => ({ id, accountId: 'a', date: '2026-11-01', description: d, amount: -100, categoryId: cat, source: 'pdf', createdAt: '', updatedAt: '' });
+    const all = [tx('1', 'COSTCO WHSE #0012', 'cat-groceries'), tx('2', 'COSTCO WHSE #0444', 'cat-groceries'), tx('3', 'COSTCO GAS #0444', 'cat-transport'), tx('4', 'COSTCO WHSE #9', 'cat-groceries')];
+    const only = recategorize(all, '1', 'cat-shopping', { newId });
+    expect(only.changed.map((t) => t.id)).toEqual(['1']);
+    expect(only.rule).toBeUndefined();
+    const many = recategorize(all, '1', 'cat-shopping', { applyToSimilar: true, remember: true, newId, manuallySet: new Set(['4']) });
+    expect(many.changed.map((t) => t.id)).toEqual(['1', '2']);
+    expect(many.rule).toMatchObject({ match: 'costco whse', categoryId: 'cat-shopping' });
+    expect(categorize('COSTCO WHSE #77', -5, [many.rule!]).categoryId).toBe('cat-shopping');
+  });
+});
+
+describe('peer payments (Zelle, Venmo, Bizum)', () => {
+  it('default to transfers, and a manual move to spending counts in the budget', () => {
+    for (const d of ['ZELLE TO SAM ROOMMATE', 'VENMO *ALEX', 'BIZUM ENVIADO A MARIA']) {
+      expect(categorize(d, -4000, []).categoryId).toBe('cat-transfer');
+    }
+    const t: Transaction = { id: 'z', accountId: 'a', date: '2026-11-14', description: 'ZELLE TO SAM ROOMMATE', amount: -4000, categoryId: 'cat-transfer', source: 'pdf', createdAt: '', updatedAt: '' };
+    expect(summarizeMonth({ month: '2026-11', transactions: [t], categories: cats }).spending).toBe(0);
+    const moved = recategorize([t], 'z', 'cat-rent', { newId }).changed;
+    expect(summarizeMonth({ month: '2026-11', transactions: moved, categories: cats }).spending).toBe(4000);
+  });
+});
+
+describe('buildImport', () => {
+  it('categorizes and skips already imported transactions, keeping genuine repeats', async () => {
+    const parsed = parseStatement(lines('Credit Limit', 'Closing Date 03/31/2026', '03/02 STARBUCKS 4.00', '03/02 STARBUCKS 4.00', '03/04 NETFLIX.COM 15.49'));
+    const first = buildImport({ parsed, accountId: 'card', fileName: 'mar.pdf', existing: [], rules: [], categories: cats, newId });
+    expect(first.rows.map((r) => r.tx.categoryId)).toEqual(['cat-dining', 'cat-dining', 'cat-subscriptions']);
+    expect(first.batch.transactionCount).toBe(3);
+    const existing = [first.rows[0]!.tx]; // only one coffee saved before
+    const again = buildImport({ parsed, accountId: 'card', fileName: 'mar.pdf', existing, rules: [], categories: cats, newId });
+    expect(again.rows.map((r) => r.duplicate)).toEqual([true, false, false]);
+    expect(again.batch.transactionCount).toBe(2);
+    // Same purchase on a different account is not a duplicate.
+    const other = buildImport({ parsed, accountId: 'other', fileName: 'x', existing, rules: [], categories: cats, newId });
+    expect(other.rows.every((r) => !r.duplicate)).toBe(true);
+  });
+});
+
+describe('summarizeMonth', () => {
+  const c: Category[] = [
+    { id: 'rent', name: 'Rent', kind: 'fixed', monthlyBudget: 160000 },
+    { id: 'food', name: 'Groceries', kind: 'variable', monthlyBudget: 40000 },
+    { id: 'fun', name: 'Fun', kind: 'variable', monthlyBudget: 10000 },
+    { id: 'shop', name: 'Shopping', kind: 'variable', monthlyBudget: 0 },
+    { id: 'inc', name: 'Income', kind: 'income', monthlyBudget: 0 },
+    { id: 'xfer', name: 'Transfers', kind: 'transfer', monthlyBudget: 0 },
+  ];
+  const t = (date: string, amount: number, categoryId: string, accountId = 'a'): Transaction =>
+    ({ id: `${date}${amount}${categoryId}`, accountId, date, description: '', amount, categoryId, source: 'manual', createdAt: '', updatedAt: '' });
+  const txs = [
+    t('2026-11-01', -160000, 'rent'), t('2026-11-03', 215000, 'inc'), t('2026-11-17', 215000, 'inc'),
+    t('2026-11-05', -30000, 'food'), t('2026-11-20', -9500, 'food'), // 395.00 of 400 => near (98.75%)
+    t('2026-11-08', -12500, 'fun'), // 125 of 100 => over by 25
+    t('2026-11-09', -12000, 'shop'), t('2026-11-12', 2000, 'shop'), // refund => 100 spent, no budget
+    t('2026-11-20', -50000, 'xfer'), // card payment ignored
+    t('2026-10-30', -99999, 'food'), // other month ignored
+  ];
+  it('computes totals, statuses and ordering by hand', () => {
+    const s = summarizeMonth({ month: '2026-11', transactions: txs, categories: c });
+    expect(s.income).toBe(430000);
+    expect(s.fixedSpent).toBe(160000);
+    expect(s.variableSpent).toBe(39500 + 12500 + 10000);
+    expect(s.spending).toBe(222000);
+    expect(s.net).toBe(208000);
+    const by = Object.fromEntries(s.lines.map((l) => [l.categoryId, l]));
+    expect(by.fun).toMatchObject({ status: 'over', remaining: -2500, percentUsed: 125 });
+    expect(by.food).toMatchObject({ status: 'near', remaining: 500, percentUsed: 98.8 });
+    expect(by.rent).toMatchObject({ status: 'ok', remaining: 0 });
+    expect(by.shop).toMatchObject({ status: 'no-budget', spent: 10000 });
+    expect(s.lines[0]!.categoryId).toBe('fun');
+    expect(s.over.map((l) => l.categoryId)).toEqual(['fun']);
+    expect(s.roomToSpend.map((l) => l.categoryId)).toEqual(['food']);
+  });
+  it('projects month-end pace for the current month only', () => {
+    const s = summarizeMonth({ month: '2026-11', transactions: txs, categories: c, today: '2026-11-15' });
+    const food = s.lines.find((l) => l.categoryId === 'food')!;
+    expect(food.projected).toBe(79000); // 395 spent at day 15 of 30 => 790
+    expect(s.lines.find((l) => l.categoryId === 'rent')!.projected).toBeUndefined();
+  });
+  it('filters by account and suggests budgets rounded up to $5', () => {
+    const s = summarizeMonth({ month: '2026-11', transactions: [...txs, t('2026-11-02', -5000, 'food', 'b')], categories: c, accountIds: new Set(['a']) });
+    expect(s.lines.find((l) => l.categoryId === 'food')!.spent).toBe(39500);
+    const sug = suggestBudgets(txs, c, ['2026-10', '2026-11']);
+    expect(sug.get('food')).toBe(Math.ceil((99999 + 39500) / 2 / 500) * 500); // 697.50 -> 700.00
+    expect(sug.get('food')).toBe(70000);
+    expect(sug.has('xfer')).toBe(false);
+  });
+});

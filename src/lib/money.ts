@@ -1,0 +1,104 @@
+import type { Account, AccountType, Cents, IncomeFrequency, IncomeSource } from './types';
+
+/** Parse user-typed money ("$1,234.56", "-12", "1 234,5" is NOT supported) into integer cents. Returns null if invalid. */
+export function parseMoney(input: string): Cents | null {
+  const s = input.trim().replace(/[$€£¥,\s]/g, '');
+  if (s === '') return null;
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const neg = s.startsWith('-');
+  const [whole, frac = ''] = s.replace(/^[-+]/, '').split('.');
+  if (frac.length > 2) {
+    // round half away from zero on the third decimal
+    const cents = Number(whole || '0') * 100 + Number(frac.slice(0, 2).padEnd(2, '0')) + (Number(frac[2]) >= 5 ? 1 : 0);
+    return neg ? -cents : cents;
+  }
+  const cents = Number(whole || '0') * 100 + Number(frac.padEnd(2, '0'));
+  return neg && cents !== 0 ? -cents : cents;
+}
+
+/** Cents -> plain editable string, e.g. 123456 -> "1234.56" */
+export function centsToInput(c: Cents | undefined): string {
+  if (c === undefined || c === null) return '';
+  const neg = c < 0;
+  const a = Math.abs(c);
+  return `${neg ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
+}
+
+const fmtCache = new Map<string, Intl.NumberFormat>();
+export function formatMoney(c: Cents, currency = 'USD'): string {
+  let f = fmtCache.get(currency);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+    } catch {
+      f = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+    }
+    fmtCache.set(currency, f);
+  }
+  return f.format(c / 100);
+}
+
+export function parsePercent(input: string): number | null {
+  const s = input.trim().replace(/[%\s]/g, '');
+  if (s === '') return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > 1000) return null;
+  return Math.round(n * 1000) / 1000;
+}
+
+export const PERIODS_PER_YEAR: Record<IncomeFrequency, number> = {
+  weekly: 52,
+  biweekly: 26,
+  semimonthly: 24,
+  monthly: 12,
+  annual: 1,
+  once: 0,
+};
+
+/** Average monthly amount of an income source (one-off incomes count as 0). */
+export function monthlyIncome(i: Pick<IncomeSource, 'amount' | 'frequency'>): Cents {
+  return Math.round((i.amount * PERIODS_PER_YEAR[i.frequency]) / 12);
+}
+
+export const LIABILITY_TYPES: AccountType[] = ['credit_card', 'loan'];
+export function isLiability(t: AccountType): boolean {
+  return LIABILITY_TYPES.includes(t);
+}
+
+export interface Totals {
+  currency: string;
+  cash: Cents;
+  investments: Cents;
+  cardDebt: Cents;
+  otherDebt: Cents;
+  netWorth: Cents;
+  creditLimit: Cents;
+  /** 0..1, only over cards that have a limit */
+  utilization: number | null;
+  /** Rough interest the card/loan balances accrue per month at their APR (simple APR/12). */
+  monthlyInterest: Cents;
+  /** Accounts left out because they are in another currency. */
+  skipped: number;
+}
+
+export function computeTotals(accounts: Account[], currency: string): Totals {
+  const t: Totals = { currency, cash: 0, investments: 0, cardDebt: 0, otherDebt: 0, netWorth: 0, creditLimit: 0, utilization: null, monthlyInterest: 0, skipped: 0 };
+  let limitedBal = 0;
+  for (const a of accounts) {
+    if (a.archived) continue;
+    if (a.currency !== currency) { t.skipped++; continue; }
+    switch (a.type) {
+      case 'checking': case 'savings': case 'cash': t.cash += a.balance; break;
+      case 'investment': case 'retirement': t.investments += a.balance; break;
+      case 'credit_card':
+        t.cardDebt += a.balance;
+        if (a.creditLimit && a.creditLimit > 0) { t.creditLimit += a.creditLimit; limitedBal += a.balance; }
+        break;
+      case 'loan': t.otherDebt += a.balance; break;
+    }
+    if (isLiability(a.type) && a.apr && a.balance > 0) t.monthlyInterest += Math.round((a.balance * a.apr) / 100 / 12);
+  }
+  t.netWorth = t.cash + t.investments - t.cardDebt - t.otherDebt;
+  t.utilization = t.creditLimit > 0 ? limitedBal / t.creditLimit : null;
+  return t;
+}

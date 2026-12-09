@@ -1,0 +1,193 @@
+/**
+ * "Import statement" screen: pick account -> pick PDF(s) -> review -> save. All on the device.
+ */
+import type { AppContext, FeatureModule } from '../../lib/module';
+import type { Account, Category, ImportBatch } from '../../lib/types';
+import { parseStatement } from './parseStatement';
+import { buildImport, type ImportPreview } from './importStatement';
+import { readStatementFile, NeedsPasswordError } from './loadPdf';
+import { PdfHasNoTextError } from './extractText';
+import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
+import { h } from '../../lib/dom';
+import { newId } from '../../lib/id';
+import './statements.css';
+
+export const importModule: FeatureModule = {
+  id: 'import',
+  title: 'Import',
+  icon: '📄',
+  placement: 'more',
+  async render(root, ctx) {
+    const repo = repoFromDb(ctx.db);
+    await renderPicker(root, ctx, repo);
+  },
+};
+
+async function renderPicker(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): Promise<void> {
+  const accounts = (await repo.accounts()).filter((a) => !a.archived);
+  root.replaceChildren();
+  const wrap = h('div', { class: 'st-wrap' });
+  root.append(wrap);
+  wrap.append(
+    h('h2', {}, 'Import a statement'),
+    h('p', { class: 'st-muted' },
+      'Your PDF is read on this device only. Nothing is uploaded. Download the statement PDF from your bank\'s website or app (scans and photos cannot be read yet).'),
+  );
+  if (!accounts.length) {
+    wrap.append(h('div', { class: 'st-card' }, h('p', {}, 'Add an account first, so we know where these transactions belong.'),
+      h('button', { type: 'button', onclick: () => ctx.go('accounts') }, 'Add an account')));
+    return;
+  }
+  const select = h('select', { 'aria-label': 'Account' },
+    ...accounts.map((a) => h('option', { value: a.id }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''}`)));
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Statement PDF' });
+  const status = h('p', { class: 'st-muted', role: 'status' });
+  file.addEventListener('change', async () => {
+    const files = [...(file.files ?? [])];
+    if (!files.length) return;
+    const account = accounts.find((a) => a.id === select.value)!;
+    for (const f of files) {
+      status.textContent = `Reading ${f.name}…`;
+      const preview = await readAndPreview(f, account, repo, status);
+      if (!preview) continue;
+      const saved = await renderReview(root, ctx, repo, account, preview, files.length > 1);
+      if (!saved) break;
+    }
+    await renderPicker(root, ctx, repo);
+  });
+  wrap.append(h('div', { class: 'st-card' }, h('label', {}, 'Account ', select), h('p', {}), file, status));
+  wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
+}
+
+async function readAndPreview(f: File, account: Account, repo: StatementsRepo, status: HTMLElement): Promise<ImportPreview | null> {
+  let password: string | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const lines = await readStatementFile(f, password);
+      const parsed = parseStatement(lines);
+      const [existing, rules, categories] = await Promise.all([repo.transactions(), repo.rules(), ensureCategories(repo)]);
+      return buildImport({ parsed, accountId: account.id, fileName: f.name, existing, rules, categories, newId });
+    } catch (e) {
+      if (e instanceof NeedsPasswordError) {
+        // window.prompt is plain but works everywhere, including iOS home-screen apps.
+        const p = window.prompt(`${f.name} is password protected${e.wrong ? ' (that password did not work)' : ''}. Enter its password:`);
+        if (p === null) { status.textContent = `Skipped ${f.name}.`; return null; }
+        password = p;
+        continue;
+      }
+      status.textContent = e instanceof PdfHasNoTextError ? e.message : `Could not read ${f.name}. Is it a PDF statement?`;
+      console.error(e);
+      return null;
+    }
+  }
+  status.textContent = `Skipped ${f.name}: wrong password.`;
+  return null;
+}
+
+/** Resolves true when saved, false when cancelled. */
+function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, account: Account, p: ImportPreview, more: boolean): Promise<boolean> {
+  return new Promise(async (resolve) => {
+    const categories = (await repo.categories()).filter((c) => !c.archived);
+    const include = new Map(p.rows.map((r) => [r.tx.id, !r.duplicate]));
+    const touched = new Set<string>();
+    root.replaceChildren();
+    const wrap = h('div', { class: 'st-wrap' });
+    root.append(wrap);
+
+    wrap.append(h('h2', {}, `Review ${p.batch.fileName}`), h('p', { class: 'st-muted' },
+      `${account.name} · ${p.batch.periodStart ?? '?'} to ${p.batch.periodEnd ?? '?'} · ${p.rows.length} transactions found`));
+
+    // Live check: the statement's opening and closing balances vs. the rows (re-checked when a sign is flipped).
+    const banner = h('div', { class: 'st-card' });
+    const reconLine = h('strong', {});
+    const updateRecon = () => {
+      const r = p.reconciliation;
+      if (!r) { reconLine.className = 'st-warn'; reconLine.textContent = 'Could not find the statement balances to double check totals. Please look over the list.'; return; }
+      const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
+      const diff = r.expectedNet - net;
+      reconLine.className = diff === 0 ? 'st-ok' : 'st-warn';
+      reconLine.textContent = diff === 0
+        ? '✓ Every dollar matches the statement\'s opening and closing balances.'
+        : `Totals are off by ${ctx.money(Math.abs(diff))} compared with the statement. A line may be missing or have the wrong sign.`;
+    };
+    updateRecon();
+    banner.append(reconLine);
+    for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, w));
+    wrap.append(banner);
+
+    const list = h('div', { class: 'st-card' });
+    list.append(h('p', { class: 'st-muted' }, 'Tap an amount to switch money in / money out. Highlighted rows were hard to read.'));
+    for (const r of p.rows) {
+      const box = h('input', { type: 'checkbox', checked: include.get(r.tx.id), 'aria-label': 'Include' });
+      box.addEventListener('change', () => include.set(r.tx.id, box.checked));
+      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: 'Switch money in / out' }, ctx.money(r.tx.amount));
+      amt.addEventListener('click', () => {
+        r.tx.amount = -r.tx.amount;
+        amt.textContent = ctx.money(r.tx.amount);
+        amt.classList.toggle('st-in', r.tx.amount > 0);
+        updateRecon();
+      });
+      const sel = categorySelect(categories, r.tx.categoryId);
+      sel.addEventListener('change', () => { r.tx.categoryId = sel.value; touched.add(r.tx.id); });
+      list.append(h('div', { class: `st-tx ${r.parsed.confidence === 'low' ? 'low' : ''} ${r.duplicate ? 'dupe' : ''}` },
+        box,
+        h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ' · already imported' : ''}`)),
+        amt,
+        h('span', {}), sel, h('span', {}),
+      ));
+    }
+    wrap.append(list);
+
+    const save = h('button', { type: 'button' }, 'Save transactions');
+    const cancel = h('button', { type: 'button' }, more ? 'Stop importing' : 'Cancel');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      const txs = p.rows.filter((r) => include.get(r.tx.id)).map((r) => r.tx);
+      const batch: ImportBatch = { ...p.batch, transactionCount: txs.length };
+      await repo.putBatch(batch);
+      await repo.putTransactions(txs);
+      if (touched.size) {
+        const m = await repo.manualIds();
+        for (const id of touched) if (include.get(id)) m.add(id);
+        await repo.setManualIds(m);
+      }
+      ctx.toast(`Saved ${txs.length} transactions`);
+      resolve(true);
+    });
+    cancel.addEventListener('click', () => resolve(false));
+    wrap.append(h('div', { class: 'st-row' }, cancel, save));
+  });
+}
+
+export function categorySelect(categories: Category[], value?: string): HTMLSelectElement {
+  const groups: [string, Category['kind']][] = [['Fixed', 'fixed'], ['Variable', 'variable'], ['Income', 'income'], ['Transfers', 'transfer']];
+  const sel = h('select', { 'aria-label': 'Category' });
+  for (const [label, kind] of groups) {
+    const g = h('optgroup', { label });
+    for (const c of categories.filter((c) => c.kind === kind)) g.append(h('option', { value: c.id, selected: c.id === value }, c.name));
+    if (g.childElementCount) sel.append(g);
+  }
+  return sel;
+}
+
+async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Account[], refresh: () => void): Promise<HTMLElement> {
+  const batches = (await repo.batches()).sort((a, b) => b.importedAt.localeCompare(a.importedAt)).slice(0, 10);
+  const card = h('div', { class: 'st-card' }, h('h3', {}, 'Recent imports'));
+  if (!batches.length) { card.append(h('p', { class: 'st-muted' }, 'None yet.')); return card; }
+  for (const b of batches) {
+    const undo = h('button', { type: 'button' }, 'Undo');
+    undo.addEventListener('click', async () => {
+      if (!window.confirm(`Remove the ${b.transactionCount} transactions imported from ${b.fileName}?`)) return;
+      const ids = (await repo.transactions()).filter((t) => t.importBatchId === b.id).map((t) => t.id);
+      await repo.deleteTransactions(ids);
+      await repo.deleteBatch(b.id);
+      ctx.toast(`Removed ${ids.length} transactions`);
+      refresh();
+    });
+    const acct = accounts.find((a) => a.id === b.accountId)?.name ?? 'Account';
+    card.append(h('div', { class: 'st-row' },
+      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${b.transactionCount} transactions · ${b.importedAt.slice(0, 10)}`)),
+      undo));
+  }
+  return card;
+}

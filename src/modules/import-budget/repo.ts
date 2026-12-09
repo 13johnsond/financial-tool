@@ -1,0 +1,53 @@
+/**
+ * The slice of on-device storage (IndexedDB via lib/db.ts) that the import and budget screens use.
+ */
+import type { DB } from '../../lib/db';
+import type { Account, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
+import { DEFAULT_CATEGORIES } from './categorize';
+
+const MANUAL_KEY = 'importBudget.manualCategoryIds';
+
+export interface StatementsRepo {
+  accounts(): Promise<Account[]>;
+  transactions(): Promise<Transaction[]>;
+  putTransactions(t: Transaction[]): Promise<void>;
+  deleteTransactions(ids: ID[]): Promise<void>;
+  categories(): Promise<Category[]>;
+  putCategories(c: Category[]): Promise<void>;
+  rules(): Promise<CategoryRule[]>;
+  putRule(r: CategoryRule): Promise<void>;
+  batches(): Promise<ImportBatch[]>;
+  putBatch(b: ImportBatch): Promise<void>;
+  deleteBatch(id: ID): Promise<void>;
+  /** Ids of transactions the user categorized by hand, so "apply to similar" leaves them alone. */
+  manualIds(): Promise<Set<ID>>;
+  setManualIds(ids: Set<ID>): Promise<void>;
+}
+
+export function repoFromDb(db: DB): StatementsRepo {
+  return {
+    accounts: () => db.all('accounts'),
+    transactions: () => db.all('transactions'),
+    // putMany is one atomic IndexedDB transaction: a statement is saved all or nothing.
+    putTransactions: (t) => (t.length ? db.putMany('transactions', t) : Promise.resolve()),
+    deleteTransactions: async (ids) => { for (const id of ids) await db.delete('transactions', id); },
+    categories: () => db.all('categories'),
+    putCategories: (c) => db.putMany('categories', c),
+    rules: () => db.all('categoryRules'),
+    putRule: (r) => db.put('categoryRules', r),
+    batches: () => db.all('importBatches'),
+    putBatch: (b) => db.put('importBatches', b),
+    deleteBatch: (id) => db.delete('importBatches', id),
+    manualIds: async () => new Set(await db.getSetting<string[]>(MANUAL_KEY, [])),
+    setManualIds: (ids) => db.setSetting(MANUAL_KEY, [...ids]),
+  };
+}
+
+/** First run: add the starter categories (with no budgets) if the user has none. */
+export async function ensureCategories(repo: StatementsRepo): Promise<Category[]> {
+  const existing = await repo.categories();
+  if (existing.length) return existing;
+  const fresh = DEFAULT_CATEGORIES.map((c) => ({ ...c, monthlyBudget: 0 }));
+  await repo.putCategories(fresh);
+  return fresh;
+}
