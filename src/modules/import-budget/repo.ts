@@ -4,11 +4,17 @@
 import type { DB } from '../../lib/db';
 import type { Account, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
 import { localDefaultCategories } from './categoryNames';
+import type { BalanceUndo } from './accountBalance';
 
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
+const UNDO_KEY = 'importBudget.balanceUndo.';
 
 export interface StatementsRepo {
   accounts(): Promise<Account[]>;
+  putAccount(a: Account): Promise<void>;
+  /** Old balance kept per import, so "Undo" can put it back. */
+  balanceUndo(batchId: ID): Promise<BalanceUndo | undefined>;
+  setBalanceUndo(batchId: ID, u: BalanceUndo | null): Promise<void>;
   transactions(): Promise<Transaction[]>;
   putTransactions(t: Transaction[]): Promise<void>;
   deleteTransactions(ids: ID[]): Promise<void>;
@@ -27,6 +33,9 @@ export interface StatementsRepo {
 export function repoFromDb(db: DB): StatementsRepo {
   return {
     accounts: () => db.all('accounts'),
+    putAccount: (a) => db.put('accounts', a),
+    balanceUndo: async (id) => (await db.getSetting<BalanceUndo | null>(`${UNDO_KEY}${id}`, null)) ?? undefined,
+    setBalanceUndo: async (id, u) => { if (u) await db.setSetting(`${UNDO_KEY}${id}`, u); else await db.delete('settings', `${UNDO_KEY}${id}`); },
     transactions: () => db.all('transactions'),
     // putMany is one atomic IndexedDB transaction: a statement is saved all or nothing.
     putTransactions: (t) => (t.length ? db.putMany('transactions', t) : Promise.resolve()),

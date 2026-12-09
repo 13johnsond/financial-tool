@@ -273,3 +273,35 @@ describe('summarizeMonth', () => {
     expect(sug.has('xfer')).toBe(false);
   });
 });
+
+import { decideBalanceUpdate, undoBalance } from '../src/modules/import-budget/accountBalance.ts';
+
+describe('account balance from statements', () => {
+  const acct = { balance: 50000, balanceAsOf: '2026-11-30', currency: 'USD' };
+  it('newer statement updates to the closing balance and date', () => {
+    expect(decideBalanceUpdate({ account: acct, closing: 122947, periodEnd: '2026-12-14', statementCurrency: 'USD', totalsMatch: true }))
+      .toEqual({ kind: 'update', balance: 122947, asOf: '2026-12-14' });
+    // Same closing day counts as newer (replaces a hand-typed balance for that day).
+    expect(decideBalanceUpdate({ account: acct, closing: 1, periodEnd: '2026-11-30', totalsMatch: true }).kind).toBe('update');
+  });
+  it('older or overlapping statements never overwrite a newer balance', () => {
+    expect(decideBalanceUpdate({ account: acct, closing: 1, periodEnd: '2026-11-29', totalsMatch: true })).toEqual({ kind: 'older', asOf: '2026-11-29' });
+  });
+  it('mismatched totals are offered but not ticked; missing data or other currency changes nothing', () => {
+    expect(decideBalanceUpdate({ account: acct, closing: 7, periodEnd: '2026-12-31', totalsMatch: false }).kind).toBe('check-first');
+    expect(decideBalanceUpdate({ account: acct, periodEnd: '2026-12-31', totalsMatch: true }).kind).toBe('no-balance');
+    expect(decideBalanceUpdate({ account: acct, closing: 7, totalsMatch: true }).kind).toBe('no-balance');
+    expect(decideBalanceUpdate({ account: acct, closing: 7, periodEnd: '2026-12-31', statementCurrency: 'EUR', totalsMatch: true }).kind).toBe('currency');
+    expect(decideBalanceUpdate({ account: acct, closing: 50000, periodEnd: '2026-11-30', totalsMatch: true }).kind).toBe('same');
+  });
+  it('credit card: closing balance is the amount owed, same as the account convention', async () => {
+    const p = parseStatement(await load('card.pdf'));
+    const d = decideBalanceUpdate({ account: { balance: 0, balanceAsOf: '2026-01-01', currency: 'USD' }, closing: p.reconciliation?.closing, periodEnd: p.periodEnd, statementCurrency: p.currency, totalsMatch: !!p.reconciliation?.ok });
+    expect(d).toEqual({ kind: 'update', balance: 122947, asOf: '2026-12-14' });
+  });
+  it('undo restores the old balance only if nothing changed it since', () => {
+    const u = { accountId: 'a', previousBalance: 100, previousAsOf: '2026-10-31', appliedBalance: 200, appliedAsOf: '2026-11-30' };
+    expect(undoBalance({ balance: 200, balanceAsOf: '2026-11-30' }, u)).toEqual({ balance: 100, balanceAsOf: '2026-10-31' });
+    expect(undoBalance({ balance: 999, balanceAsOf: '2026-12-31' }, u)).toBeNull();
+  });
+});

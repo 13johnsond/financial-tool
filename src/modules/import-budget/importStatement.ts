@@ -19,6 +19,8 @@ export interface ImportPreview {
   rows: ImportRow[];
   warnings: string[];
   reconciliation?: import('./parseStatement').Reconciliation;
+  /** Currency printed on the statement, if it could be told. */
+  statementCurrency?: string;
 }
 
 export function fingerprint(t: { date: string; amount: number; description: string }): string {
@@ -91,5 +93,6 @@ export function buildImport(args: {
     rows,
     warnings,
     reconciliation: args.parsed.reconciliation,
+    statementCurrency: args.parsed.currency,
   };
 }
