@@ -20,3 +20,21 @@
 .calc-list li:first-child { border-top: 0; }
 .calc-list .amount { white-space: normal; text-align: right; }
 .card .calc-remove { position: static; }
+.calc-card-row + .calc-card-row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.calc-promo { margin-top: 6px; }
+.calc-promo summary { color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 32px; }
+.calc-promo[open] summary { margin-bottom: 6px; }
+input[type="range"] { width: 100%; min-height: 44px; padding: 0; background: transparent; border: 0; accent-color: var(--accent); }
+.calc-progress { display: block; height: 6px; border-radius: 3px; background: var(--surface2); margin-top: 6px; overflow: hidden; }
+.calc-progress > span { display: block; height: 100%; background: var(--accent); }
+/* Futuristic slider and progress bars. */
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 44px; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%;
+  background: var(--text); border: 3px solid var(--accent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent); }
+input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--text); border: 3px solid var(--accent); box-shadow: 0 0 14px var(--accent); }
+input[type="range"]:focus { outline: none; box-shadow: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
+.calc-progress > span { border-radius: 3px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 50%, var(--accent2)));
+  box-shadow: 0 0 10px -2px var(--accent); transform-origin: left; animation: grow-x .7s cubic-bezier(.2,.7,.2,1) both; }

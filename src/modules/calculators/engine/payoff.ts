@@ -56,12 +56,28 @@ export function minimumPayment(
   return Math.min(balanceAfterInterest, Math.max(rule.floor, base));
 }
 
+/** An intro or promotional rate, e.g. 0% for 15 months, after which `apr` applies. */
+export interface PromoRate {
+  /** Intro APR percent, usually 0. */
+  apr: number;
+  /** Months the intro rate still has to run, counting the first simulated month. */
+  months: number;
+}
+
 export interface CardInput {
   id: string;
   name?: string;
   balance: Cents;
   apr: number;
+  promo?: PromoRate;
   minimumRule?: MinimumPaymentRule;
+}
+
+/** Monthly rate for a card in a given month (1-based), honouring an intro rate. */
+export function cardMonthlyRate(card: Pick<CardInput, 'apr' | 'promo'>, month: number, model: InterestModel = "dailyCompound"): number {
+  const p = card.promo;
+  if (p && p.months > 0 && month <= p.months) return monthlyRate(p.apr, model);
+  return monthlyRate(card.apr, model);
 }
 
 export interface MonthRow {
@@ -143,7 +159,7 @@ export interface MultiPlanResult {
   months: number;
   totalInterest: Cents;
   totalPaid: Cents;
-  /** Order in which cards were targeted for extra payments. */
+  /** Order cards are targeted for extra payments at the start (avalanche re-checks each month for intro rates). */
   order: string[];
   cards: Array<PayoffResult & { id: string; paidOffMonth?: number }>;
   /** Total paid across all cards per month, index 0 = month 1. */
@@ -161,15 +177,23 @@ export interface MultiPlanResult {
  */
 export function planMultipleCards(cards: CardInput[], monthlyBudget: Cents, strategy: Strategy, opts: SimOptions = {}): MultiPlanResult {
   assertCents("monthlyBudget", monthlyBudget);
-  // Order is fixed at the start (based on starting balances), like most guides describe.
+  // Snowball order is fixed at the start (smallest starting balance first), like most guides describe.
+  // Avalanche targets the card with the highest rate *this month*, so a card in a 0% intro period
+  // waits until its intro rate ends. Without intro rates that is the same as a fixed APR order.
+  const model = opts.interestModel ?? "dailyCompound";
   const order = [...cards].sort((a, b) =>
-    strategy === "avalanche" ? b.apr - a.apr || a.balance - b.balance : a.balance - b.balance || b.apr - a.apr,
+    strategy === "avalanche"
+      ? cardMonthlyRate(b, 1, model) - cardMonthlyRate(a, 1, model) || b.apr - a.apr || a.balance - b.balance
+      : a.balance - b.balance || b.apr - a.apr,
   ).map((c) => c.id);
   const rank = new Map(order.map((id, i) => [id, i]));
-  const result = simulateCards(cards, (state, mins) => {
+  const result = simulateCards(cards, (state, mins, month) => {
     const pay = mins.slice();
     let left = monthlyBudget - pay.reduce((s, v) => s + v, 0);
-    const idx = state.map((_, i) => i).sort((a, b) => rank.get(state[a]!.id)! - rank.get(state[b]!.id)!);
+    const byRank = (a: number, b: number) => rank.get(state[a]!.id)! - rank.get(state[b]!.id)!;
+    const idx = state.map((_, i) => i).sort(strategy === "avalanche"
+      ? (a, b) => cardMonthlyRate(cards[b]!, month, model) - cardMonthlyRate(cards[a]!, month, model) || cards[b]!.apr - cards[a]!.apr || byRank(a, b)
+      : byRank);
     for (const i of idx) {
       if (left <= 0) break;
       const extra = Math.min(left, state[i]!.owed - pay[i]!);
@@ -188,7 +212,7 @@ export function planMultipleCards(cards: CardInput[], monthlyBudget: Cents, stra
 function firstMonthMinimums(cards: CardInput[], opts: SimOptions): Cents[] {
   const model = opts.interestModel ?? "dailyCompound";
   return cards.map((c) => {
-    const interest = c.balance > 0 ? roundCents(c.balance * monthlyRate(c.apr, model)) : 0;
+    const interest = c.balance > 0 ? roundCents(c.balance * cardMonthlyRate(c, 1, model)) : 0;
     return minimumPayment(c.balance + interest, interest, c.minimumRule);
   });
 }
@@ -198,12 +222,12 @@ interface LiveCard { id: string; owed: Cents }
 /** Shared month loop. `decide` returns the payment for each card this month. */
 function simulateCards(
   cards: CardInput[],
-  decide: (state: LiveCard[], minimums: Cents[]) => Cents[],
+  decide: (state: LiveCard[], minimums: Cents[], month: number) => Cents[],
   opts: SimOptions,
 ): Omit<MultiPlanResult, "order"> {
   const model = opts.interestModel ?? "dailyCompound";
   const maxMonths = opts.maxMonths ?? 600;
-  const rates = cards.map((c) => monthlyRate(c.apr, model));
+  for (const c of cards) { monthlyRate(c.apr, model); if (c.promo) monthlyRate(c.promo.apr, model); } // validate rates up front
   const state: LiveCard[] = cards.map((c) => { assertCents("balance", c.balance); return { id: c.id, owed: c.balance }; });
   const out = cards.map((c) => ({
     id: c.id, paidOff: c.balance <= 0, months: 0, totalInterest: 0, totalPaid: 0,
@@ -217,11 +241,11 @@ function simulateCards(
   while (state.some((s) => s.owed > 0) && month < maxMonths) {
     month++;
     const totalBefore = state.reduce((s, c) => s + Math.max(0, c.owed), 0);
-    const interest = state.map((s, i) => (s.owed > 0 ? roundCents(s.owed * rates[i]!) : 0));
+    const interest = state.map((s, i) => (s.owed > 0 ? roundCents(s.owed * cardMonthlyRate(cards[i]!, month, model)) : 0));
     const starting = state.map((s) => s.owed);
     state.forEach((s, i) => { s.owed += interest[i]!; });
     const mins = state.map((s, i) => minimumPayment(s.owed, interest[i]!, cards[i]!.minimumRule));
-    const pay = decide(state, mins).map((p, i) => Math.min(Math.max(0, p), Math.max(0, state[i]!.owed)));
+    const pay = decide(state, mins, month).map((p, i) => Math.min(Math.max(0, p), Math.max(0, state[i]!.owed)));
     let monthTotal = 0;
     state.forEach((s, i) => {
       if (starting[i]! <= 0 && pay[i] === 0) return;
@@ -236,7 +260,8 @@ function simulateCards(
     monthlyPayments.push(monthTotal);
     const totalAfter = state.reduce((s, c) => s + Math.max(0, c.owed), 0);
     monthlyBalances.push(totalAfter);
-    stuck = totalAfter >= totalBefore ? stuck + 1 : 0;
+    const promoRunning = cards.some((c) => c.promo && month <= c.promo.months);
+    stuck = totalAfter >= totalBefore && !promoRunning ? stuck + 1 : 0;
     if (stuck >= 3) break; // payments are not covering interest
   }
 
