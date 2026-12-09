@@ -1,7 +1,9 @@
-// Copied from /mnt/project-files/calculators/src (tests and worked examples live there). Keep the two in sync.
+// Calculation engine. Worked-example tests: tests/calculators.test.ts.
 export * from "./money";
 export * from "./cardInterest";
 export * from "./payoff";
 export * from "./forecast";
 export * from "./rent";
 export * from "./currency";
+export * from "./transfer";
+export * from "./goals";

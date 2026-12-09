@@ -18,3 +18,10 @@
 .calc-list li:first-child { border-top: 0; }
 .calc-list .amount { white-space: normal; text-align: right; }
 .card .calc-remove { position: static; }
+.calc-card-row + .calc-card-row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.calc-promo { margin-top: 6px; }
+.calc-promo summary { color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 32px; }
+.calc-promo[open] summary { margin-bottom: 6px; }
+input[type="range"] { width: 100%; min-height: 44px; padding: 0; background: transparent; border: 0; accent-color: var(--accent); }
+.calc-progress { display: block; height: 6px; border-radius: 3px; background: var(--surface2); margin-top: 6px; overflow: hidden; }
+.calc-progress > span { display: block; height: 100%; background: var(--accent); }

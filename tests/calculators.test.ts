@@ -308,3 +308,76 @@ test("manual rates and staleness", () => {
   assert.equal(isStale(m, new Date("2026-12-10T11:00:00Z")), false);
   assert.equal(isStale(m, new Date("2026-12-10T13:00:00Z")), true);
 });
+
+// ---------- intro APR, balance transfer, goals (expected values from verify/check2.py, an independent Python version) ----------
+import { balanceTransfer, monthlyForGoal, monthsToGoal, balanceAfter, monthsUntil, cardMonthlyRate } from "../src/modules/calculators/engine/index.ts";
+
+test("intro APR: 0% for 6 months then the regular APR", () => {
+  const card = { id: "a", balance: 100000, apr: 24, promo: { apr: 0, months: 6 } };
+  assert.equal(cardMonthlyRate(card, 6, "simpleMonthly"), 0);
+  assert.equal(cardMonthlyRate(card, 7, "simpleMonthly"), 0.02);
+  const r = simulateCard(card, { kind: "fixed", payment: 10000 }, { interestModel: "simpleMonthly" });
+  assert.deepEqual(r.schedule.slice(0, 6).map((x) => x.interest), [0, 0, 0, 0, 0, 0]);
+  assert.equal(r.schedule[6]!.interest, 800); // $400 left after 6 x $100, x 2%
+});
+
+test("intro APR: a small payment during 0% is not flagged as never paying off", () => {
+  const r = simulateCard({ id: "a", balance: 100000, apr: 24, promo: { apr: 0, months: 12 } }, { kind: "fixed", payment: 0 });
+  assert.equal(r.paidOff, false);
+  assert.match(r.warning!, /does not cover/); // flagged only after the intro period
+  assert.ok(r.months >= 15);
+});
+
+test("avalanche skips a card while it is at 0% and targets it when the intro rate ends", () => {
+  const r = planMultipleCards([
+    { id: "A", balance: 300000, apr: 29.99, promo: { apr: 0, months: 6 } },
+    { id: "B", balance: 200000, apr: 19.99 },
+  ], 40000, "avalanche", { interestModel: "simpleMonthly" });
+  assert.deepEqual(r.order, ["B", "A"]);
+  assert.equal(r.months, 14);
+  assert.equal(r.totalInterest, 41361);
+  assert.deepEqual(r.cards.map((c) => c.paidOffMonth), [14, 6]);
+});
+
+test("balance transfer: $5,000 at 24% vs 3% fee and 0% for 18 months, paying $300", () => {
+  const r = balanceTransfer({ balance: 500000, currentApr: 24, feePercent: 3, promoMonths: 18, goToApr: 24, monthlyPayment: 30000, interestModel: "simpleMonthly" });
+  assert.equal(r.fee, 15000);
+  assert.equal(r.transferredBalance, 515000);
+  assert.equal(r.stay.months, 21); // closed form 20.48
+  assert.equal(r.stay.totalInterest, 114333);
+  assert.equal(r.transfer.months, 18);
+  assert.equal(r.transfer.totalInterest, 0);
+  assert.equal(r.saves, 114333 - 15000);
+  assert.equal(r.paymentToClearDuringPromo, 28612); // 5150 / 18 = 286.11, rounded up
+  assert.equal(r.balanceWhenPromoEnds, 0);
+});
+
+test("balance transfer: paying $250 leaves $650 when the intro rate ends", () => {
+  const r = balanceTransfer({ balance: 500000, currentApr: 24, feePercent: 3, promoMonths: 18, goToApr: 24, monthlyPayment: 25000, interestModel: "simpleMonthly" });
+  assert.equal(r.balanceWhenPromoEnds, 65000);
+  assert.equal(r.transfer.totalInterest, 2469);
+  assert.equal(r.transfer.months, 21);
+});
+
+test("balance transfer: minimum fee applies to small balances", () => {
+  assert.equal(balanceTransfer({ balance: 10000, currentApr: 20, feePercent: 3, promoMonths: 12, goToApr: 20, monthlyPayment: 5000 }).fee, 500);
+});
+
+test("savings goal: $10,000 in 24 months from $1,000 at 4.5% APY", () => {
+  // Closed form P = (T - C(1+r)^n) r / ((1+r)^n - 1) = 355.7198 -> $355.72, and it lands exactly on $10,000
+  const p = monthlyForGoal(1000000, 100000, 24, 4.5);
+  assert.equal(p, 35572);
+  assert.equal(balanceAfter(100000, p, 24, 4.5), 1000000);
+  assert.ok(balanceAfter(100000, p - 1, 24, 4.5) < 1000000);
+  assert.equal(monthsToGoal(1000000, 100000, 35572, 4.5), 24);
+});
+
+test("savings goal: no interest, already reached, and months between dates", () => {
+  assert.equal(monthlyForGoal(120000, 0, 12), 10000);
+  assert.equal(monthlyForGoal(100000, 150000, 6), 0);
+  assert.equal(monthsToGoal(100000, 0, 0), null);
+  assert.equal(monthsToGoal(100000, 0, 30000), 4);
+  assert.equal(monthsUntil("2027-01", "2027-12-31"), 12);
+  assert.equal(monthsUntil("2027-01", "2027-01-15"), 1);
+  assert.equal(monthsUntil("2027-03", "2027-01-15"), -1);
+});
