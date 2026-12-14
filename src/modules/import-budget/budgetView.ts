@@ -15,7 +15,8 @@ import { newId, todayLocal } from '../../lib/id';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
 import './statements.css';
-import { budgetBars, monthColumns, segmentedBar, topParts } from '../../lib/charts';
+import { budgetBars, monthColumns } from '../../lib/charts';
+import { averagesBefore, modeSwitch, monthDonut, vsAverageCard, yearView } from './budgetCharts';
 
 export const budgetModule: FeatureModule = {
   id: 'budget',
@@ -27,7 +28,7 @@ export const budgetModule: FeatureModule = {
     await ensureCategories(repo);
     const settings = await ctx.db.settings();
     const base = settings.baseCurrency;
-    const state = { month: '', open: null as string | null, editing: false, currency: base };
+    const state = { month: '', open: null as string | null, editing: false, currency: base, mode: 'month' as 'month' | 'year', period: 'last12' };
     const draw = async () => {
       const [allTx, savedCategories, accounts, batches] = await Promise.all([repo.transactions(), repo.categories(), repo.accounts(), repo.batches()]);
       const categories = localizeCategories(savedCategories);
@@ -88,7 +89,7 @@ function monthLabel(month: string): string {
 
 function view(
   ctx: AppContext, repo: StatementsRepo,
-  state: { month: string; open: string | null; editing: boolean; currency: string },
+  state: { month: string; open: string | null; editing: boolean; currency: string; mode: 'month' | 'year'; period: string },
   transactions: Transaction[], categories: Category[], redraw: () => Promise<void>,
   cur: { currencies: string[]; base: string },
   checks: { reversed: ReversedImport[]; otherCurrencies: [string, number][]; allTx: Transaction[] },
@@ -112,6 +113,13 @@ function view(
   }
   const imp = h('button', { type: 'button' }, t('Import statement'));
   imp.addEventListener('click', () => ctx.go('import'));
+  if (transactions.length) wrap.append(modeSwitch(state.mode, (m) => { state.mode = m; state.open = null; void redraw(); }));
+  if (state.mode === 'year' && transactions.length) {
+    wrap.append(h('div', { class: 'st-row' }, edit, imp));
+    wrap.append(...yearView(ctx, state, state.month, transactions, categories, () => void redraw(),
+      (m) => { state.month = m; state.mode = 'month'; void redraw(); }));
+    return wrap;
+  }
   wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp));
   for (const r of checks.reversed) wrap.append(reversedCard(ctx, repo, r, checks.allTx, redraw));
   if (checks.otherCurrencies.length) {
@@ -129,7 +137,8 @@ function view(
   }
 
   wrap.append(overview(ctx, s));
-  wrap.append(...spendingCharts(ctx, s));
+  const cmp = averagesBefore(state.month, transactions, categories);
+  wrap.append(...spendingCharts(ctx, s, cmp, state.month));
 
   if (s.over.length) {
     const c = h('div', { class: 'st-card' }, h('h3', { class: 'st-bad' }, t('Over budget')));
@@ -189,14 +198,13 @@ function overview(ctx: AppContext, s: MonthSummary): HTMLElement {
   );
 }
 
-/** Spending by category (one bar cut into parts) and budget vs. actual for every budgeted category. */
-function spendingCharts(ctx: AppContext, s: MonthSummary): HTMLElement[] {
+/** Spending by category (donut), this month vs. the usual month, and budget vs. actual for every budgeted category. */
+function spendingCharts(ctx: AppContext, s: MonthSummary, cmp: ReturnType<typeof averagesBefore>, month: string): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const parts = topParts(s.lines.map((l) => ({ key: l.categoryId, label: l.name, value: l.spent })), 5, t('Other'));
-  if (parts.length) {
-    out.push(h('div', { class: 'st-card' }, h('h3', {}, t('Where your money went')),
-      segmentedBar(parts, (v) => ctx.money(v), t('Spending by category, {total} in total', { total: ctx.money(s.spending) }))));
-  }
+  const donut = monthDonut(ctx, s, new Map(cmp.rows.map((r) => [r.categoryId, r.average])));
+  if (donut) out.push(donut);
+  const vs = vsAverageCard(ctx, month, cmp);
+  if (vs) out.push(vs);
   const budgeted = s.lines.filter((l) => l.budget > 0);
   if (budgeted.length) {
     out.push(h('div', { class: 'st-card' }, h('h3', {}, t('Budget vs. spent')),

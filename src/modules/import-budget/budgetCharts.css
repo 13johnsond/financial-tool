@@ -1,0 +1,14 @@
+.bc-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
+.st-wrap .bc-switch button{border:0;background:none;min-height:38px;border-radius:9px;color:var(--muted)}
+.st-wrap .bc-switch button[aria-pressed="true"]{background:var(--card-bg);color:var(--text);box-shadow:var(--card-shadow)}
+.bc-hint{margin:8px 0 0;font-size:13px}
+.bc-note{margin:4px 0 8px;font-size:13px}
+.bc-total{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:0 0 12px;font-variant-numeric:tabular-nums}
+.bc-total>span:first-child{font-weight:700}
+.bc-tiles{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.bc-tile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:baseline;padding:8px 12px;border-radius:10px;background:var(--surface2)}
+.bc-tile-label{font-size:14px;color:var(--muted)}
+.bc-tile-value{font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap;grid-row:span 2;align-self:center}
+.bc-tile-sub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bc-open{justify-content:flex-end;margin-top:8px}
+.vs-avg li[hidden]{display:none}
