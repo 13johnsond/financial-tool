@@ -13,7 +13,7 @@
 import type { AccountType, Cents, Holding, ISODate } from '../../lib/types';
 import type { TextLine } from './extractText';
 import { documentFormat } from './parsePayslip';
-import { findPeriod, fold, parseMoney, splitTrailingAmounts, type NumberFormat, type StatementRegion } from './parseStatement';
+import { findDates, findPeriod, fold, parseMoney, splitTrailingAmounts, type NumberFormat, type StatementRegion } from './parseStatement';
 
 export interface ParsedInvestment {
   format: NumberFormat;
@@ -53,7 +53,38 @@ const LABELS: { field: Field; re: RegExp; total?: boolean }[] = [
   { field: 'marketChange', re: /^(change in (market |investment |account |portfolio )?value|market (gain|loss|change|appreciation)|investment (gain|loss|change|earnings|return)|gain\/loss|net (gain|loss)|rendimientos?( del periodo| netos?| obtenidos)?|rentabilidad( del periodo)?|plusvalias?( latentes)?|plus\/minusvalias?|minusvalias?|variacion (de|del|en el) valor|cambio en (el )?valor|plusvalia\/minusvalia)\b/ },
 ];
 
-const HOLDINGS_HEADING = /^(holdings|your investments|fund balances|balance by (fund|investment)|investment (summary|balances) by fund|positions|portfolio holdings|investment holdings|your holdings|account holdings|holdings detail|investments|investment detail|detalle de (posiciones|inversiones|(la )?cartera|valores)|posiciones|composicion de (la )?cartera|cartera( de valores| de inversion)?|inversiones|tenencia( de valores)?|posicion (de valores|global)|valores en custodia|fondos de inversion|desglose por siefore|siefores?|saldos? por subcuenta|detalle por subcuenta|subcuentas)\b/;
+const HOLDINGS_HEADING = /^(holdings|equities|stocks|common stocks?|mutual funds|exchange traded funds|etfs?|fixed income|bonds|cash (&|and) sweep funds|options|your investments|fund balances|balance by (fund|investment)|investment (summary|balances) by fund|positions|portfolio holdings|investment holdings|your holdings|account holdings|holdings detail|investments|investment detail|detalle de (posiciones|inversiones|(la )?cartera|valores)|posiciones|composicion de (la )?cartera|cartera( de valores| de inversion)?|inversiones|tenencia( de valores)?|posicion (de valores|global)|valores en custodia|fondos de inversion|desglose por siefore|siefores?|saldos? por subcuenta|detalle por subcuenta|subcuentas)\b/;
+// A subtotal for one kind of holding (Chase and others group holdings: equities, ETFs, cash...). The holdings go on.
+const SUBTOTAL = /^(subtotal|suma parcial|total (equities|stocks|common stocks?|mutual funds|etfs?|exchange traded funds|fixed income|bonds|options|cash( (&|and) sweep funds| (&|and) cash equivalents)?|fondos|acciones|renta (fija|variable)))\b/;
+
+// An account value with no "beginning" or "ending" in its label: "Portfolio Value", "Account Value",
+// "Total Market Value". Statements print last period's and this period's side by side, or on two
+// lines with their dates, so which is which is worked out from the column headings or the dates.
+const VALUE_LINE = /^(total |net )?(portfolio|account|market|investment|asset) value\b|^total value\b|^net (account|portfolio) value\b|^account total\b|^total (account|portfolio) (balance|market value)\b|^valor (de mercado|de la cartera|total|de la cuenta|del portafolio|de tu cuenta)\b|^valor (del )?portafolio\b/;
+const COL_OPEN = /^(prior|previous|beginning|opening|starting|last) ?(month|period|statement|quarter|year|value|balance)?\b|^(as of )?(last|prior) |^(mes|periodo|trimestre) anterior|^(saldo|valor) (anterior|inicial)|^anterior\b|^inicio\b/;
+const COL_CLOSE = /^(current|this|ending|closing|present) ?(month|period|statement|quarter|value|balance)?\b|^(mes|periodo|trimestre) actual|^(saldo|valor) (actual|final)|^actual\b|^final\b|^este (mes|periodo)/;
+const COL_CHANGE = /^(\$ |% )?change\b|^(net )?change in|^variacion|^cambio|^diferencia/;
+
+type ValueColumn = { role: 'open' | 'close' | 'change'; x: number };
+
+/** Column headings over account values: "Prior Month | This Month | Change", or two dates (earlier = start). */
+function valueColumns(line: TextLine, order: 'mdy' | 'dmy'): ValueColumn[] | null {
+  const cols: ValueColumn[] = [];
+  const dated: { x: number; d: string }[] = [];
+  for (const c of line.cells) {
+    const t = fold(c.text).trim();
+    if (COL_CHANGE.test(t)) cols.push({ role: 'change', x: c.x });
+    else if (COL_OPEN.test(t)) cols.push({ role: 'open', x: c.x });
+    else if (COL_CLOSE.test(t)) cols.push({ role: 'close', x: c.x });
+    else { const d = findDates(t, order)[0]; if (d) dated.push({ x: c.x, d }); }
+  }
+  if (dated.length >= 2) {
+    const sorted = [...dated].sort((a, b) => a.d.localeCompare(b.d));
+    cols.push({ role: 'open', x: sorted[0]!.x }, { role: 'close', x: sorted[sorted.length - 1]!.x });
+  }
+  return cols.some((c) => c.role === 'close') ? cols : null;
+}
+
 const OTHER_HEADING = /^(activity|account activity|transactions?|transaction (history|detail|details)|movimientos|operaciones|actividad|detalle de movimientos|summary|account summary|resumen|income summary|contributions summary|disclosures|important information|informacion importante)\b/;
 const HEADER_WORDS = /\b(quantity|shares|units|price|market value|current value|value|cost basis|symbol|description|security|fund|investment|cantidad|titulos|participaciones|precio|valor|importe|emisora|fondo|descripcion|isin)\b/g;
 const VALUE_COLUMN = /market value|current value|ending value|closing value|valor de mercado|valoracion|valor actual|valor efectivo|valuacion|valor de la posicion|importe valorado/;
@@ -136,6 +167,9 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
   let holdingsTotal: Cents | undefined;
   let inHoldings = false;
   let valueX: number | undefined;
+  let valueCols: ValueColumn[] | null = null;
+  /** "Portfolio Value" lines: from columns, or a lone amount (with the line's date, when printed). */
+  const generic: { open?: Cents; close?: Cents; date?: string }[] = [];
 
   for (const line of lines) {
     const text = line.text.trim();
@@ -143,6 +177,11 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
     const f = fold(text);
     const { amounts } = splitTrailingAmounts(text, dec);
 
+    // Column headings over account values (outside holdings). A summary heading can share the line.
+    if (!inHoldings && !amounts.length && line.cells.length >= 2) {
+      const vc = valueColumns(line, format.dateOrder);
+      if (vc) { valueCols = vc; inHoldings = false; continue; }
+    }
     // Section headings.
     if (!amounts.length && f.length < 60) {
       if (HOLDINGS_HEADING.test(f)) { inHoldings = true; valueX = undefined; continue; }
@@ -154,6 +193,7 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
       if (cell) valueX = cell.x;
       continue;
     }
+    if (inHoldings && amounts.length && SUBTOTAL.test(f)) continue;
     if (inHoldings && amounts.length) {
       if (/^(total|subtotal|suma|valor total|total de (la )?cartera|total holdings|total positions|total investments)\b/.test(f)) {
         if (/^subtotal|^suma parcial/.test(f)) continue;
@@ -169,9 +209,37 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
 
     // Summary lines. The first amount after the label is "this period" (a second one is often year to date).
     if (!amounts.length) continue;
+    if (VALUE_LINE.test(f)) {
+      const toks = amounts.map((a) => parseMoney(a, dec)).filter((x): x is NonNullable<typeof x> => !!x).map((x) => (x.negativeMarker ? -x.cents : x.cents));
+      const g: { open?: Cents; close?: Cents; date?: string } = {};
+      const moneyCells = line.cells.filter((c) => parseMoney(c.text, dec) && /^\(?-?[$€]?\s?-?[\d.,]+\)?(\s?(€|EUR|USD|MXN))?$/.test(c.text.trim()));
+      if (valueCols && moneyCells.length) {
+        for (const c of moneyCells) {
+          const col = valueCols.reduce((a, b) => (Math.abs(b.x - c.x) < Math.abs(a.x - c.x) ? b : a));
+          const tok = parseMoney(c.text, dec)!;
+          const v = tok.negativeMarker ? -tok.cents : tok.cents;
+          if (col.role === 'open') g.open ??= v;
+          if (col.role === 'close') g.close ??= v;
+        }
+      } else if (toks.length === 1) {
+        g.close = toks[0];
+        g.date = findDates(f, format.dateOrder)[0];
+      } else if (toks.length >= 2) {
+        // No headings: last period's value comes first (a third number would be the change).
+        g.open = toks[0]; g.close = toks[1];
+      }
+      if (g.open !== undefined || g.close !== undefined) generic.push(g);
+      continue;
+    }
     const label = LABELS.find((l) => l.re.test(f));
     if (!label) continue;
-    const tok = parseMoney(amounts[0]!, dec);
+    // Under "Prior Month | This Month" headings take this period's column; otherwise the first amount.
+    let tok = parseMoney(amounts[0]!, dec);
+    const close = valueCols?.find((c) => c.role === 'close');
+    if (close && line.cells.length) {
+      const cells = line.cells.filter((c) => /\d/.test(c.text) && parseMoney(c.text, dec));
+      if (cells.length) tok = parseMoney(cells.reduce((a, b) => (Math.abs(b.x - close.x) < Math.abs(a.x - close.x) ? b : a)).text, dec);
+    }
     if (!tok) continue;
     const signed = tok.negativeMarker ? -tok.cents : tok.cents;
     const k = label.field;
@@ -182,6 +250,18 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
     } else if (!totals.has(k)) {
       // "Employee contributions" and "Employer contributions" on separate lines add up.
       parts[k] = (parts[k] ?? 0) + tok.cents;
+    }
+  }
+  // Labelled "beginning"/"ending" values win; then "Portfolio Value" lines.
+  if (generic.length) {
+    const dated = generic.filter((g) => g.date && g.close !== undefined).sort((a, b) => a.date!.localeCompare(b.date!));
+    if (dated.length >= 2) {
+      values.opening ??= dated[0]!.close;
+      values.closing ??= dated[dated.length - 1]!.close;
+    } else {
+      const first = generic.find((g) => g.close !== undefined || g.open !== undefined)!;
+      values.closing ??= first.close;
+      values.opening ??= first.open;
     }
   }
   for (const k of ['contributions', 'withdrawals', 'dividends', 'interest', 'fees'] as const) {

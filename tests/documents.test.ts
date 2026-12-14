@@ -101,6 +101,38 @@ describe('investment statements', () => {
     assert.equal(detectInstitution(await doc('mx_afore.pdf'), { topOnly: true }), 'Afore Ejemplo');
   });
 
+  it('"Portfolio Value" in Prior Month / This Month columns (Chase-style), holdings grouped with subtotals', async () => {
+    const l = await doc('us_portfolio.pdf');
+    assert.equal(typeOf(l), 'investment');
+    const p = parseInvestment(l);
+    assert.deepEqual([p.openingValue, p.closingValue], [1025000, 1081240]);
+    assert.deepEqual([p.contributions, p.dividends], [30000, 1420]); // this month's column, not last month's
+    assert.deepEqual(p.holdings.map((h) => h.value), [412500, 600000, 68740]);
+    assert.equal(p.check?.ok, true);
+  });
+
+  it('"Portfolio Value" without headings, with dates, or in Spanish', () => {
+    const cellsLine = (cells: [number, string][], y: number): TextLine => ({ page: 1, y, cells: cells.map(([x, text]) => ({ x, text })), text: cells.map((c) => c[1]).join('  ') });
+    // Two dated lines: the later one is the balance.
+    let p = parseInvestment(lines('Statement period 10/01/2026 - 12/31/2026', 'Portfolio Value as of 09/30/2026 $9,000.00', 'Portfolio Value as of 12/31/2026 $9,500.00'));
+    assert.deepEqual([p.openingValue, p.closingValue], [900000, 950000]);
+    // Current value printed first, then last month's and the change, under headings.
+    p = parseInvestment([
+      cellsLine([[40, 'Account Summary'], [250, 'Current Value'], [350, 'Previous Value'], [450, 'Change']], 700),
+      cellsLine([[40, 'Account Value'], [250, '$5,500.00'], [350, '$5,000.00'], [450, '$500.00']], 688),
+    ]);
+    assert.deepEqual([p.openingValue, p.closingValue], [500000, 550000]);
+    // No headings: last period's first.
+    p = parseInvestment(lines('Statement period 11/01/2026 - 11/30/2026', 'Total Market Value 1,000.00 1,200.00'));
+    assert.deepEqual([p.openingValue, p.closingValue], [100000, 120000]);
+    // A lone value.
+    p = parseInvestment(lines('Periodo: del 01/11/2026 al 30/11/2026', 'Valor de la cartera 12.345,67 €'));
+    assert.equal(p.closingValue, 1234567);
+    // "Ending Account Value" still wins over a later "Portfolio Value" line.
+    p = parseInvestment(lines('Statement period 11/01/2026 - 11/30/2026', 'Ending Account Value $2,000.00', 'Portfolio Value $1,999.00'));
+    assert.equal(p.closingValue, 200000);
+  });
+
   it('saving updates or creates the investment account with its holdings, and undo puts it back', async () => {
     const { repo } = await newRepo();
     const l = await doc('us_brokerage.pdf');

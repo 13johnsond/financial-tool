@@ -195,4 +195,28 @@ make('mx_recibo.pdf', [
     None,
     [(40, 'Neto a pagar'), (220, '$8,833.45')],
 ])
+# ---------------------------------------------------------------- US self-directed account: "Portfolio Value" in Prior/This Month columns
+make('us_portfolio.pdf', [
+    [(40, 'SAMPLE BANK SELF-DIRECTED INVESTING')],
+    [(40, 'Account Statement'), (300, 'Account: XXX-X1357')],
+    [(40, 'November 1, 2026 - November 30, 2026')],
+    None,
+    [(40, 'Portfolio Summary'), (300, 'Prior Month'), (420, 'This Month')],
+    [(40, 'Portfolio Value'), (300, '$10,250.00'), (420, '$10,812.40')],
+    [(40, 'Deposits'), (300, '200.00'), (420, '300.00')],
+    [(40, 'Dividends'), (300, '0.00'), (420, '14.20')],
+    None,
+    [(40, 'Equities')],
+    [(40, 'Description'), (230, 'Quantity'), (300, 'Price'), (380, 'Value'), (460, 'Cost')],
+    [(40, 'SAMPLE TECH CORP SMPL'), (230, '10'), (300, '412.50'), (380, '4,125.00'), (460, '3,900.00')],
+    [(40, 'Total Equities'), (380, '4,125.00')],
+    [(40, 'Exchange Traded Funds')],
+    [(40, 'Description'), (230, 'Quantity'), (300, 'Price'), (380, 'Value'), (460, 'Cost')],
+    [(40, 'WORLD STOCK INDEX ETF WSIX'), (230, '50'), (300, '120.00'), (380, '6,000.00'), (460, '5,500.00')],
+    [(40, 'Total Exchange Traded Funds'), (380, '6,000.00')],
+    [(40, 'Cash & Sweep Funds')],
+    [(40, 'Sweep Deposit Account'), (380, '687.40')],
+    [(40, 'Total Cash & Sweep Funds'), (380, '687.40')],
+    [(40, 'Total Portfolio Value'), (380, '10,812.40')],
+])
 print('ok')
