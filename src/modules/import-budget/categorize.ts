@@ -74,7 +74,7 @@ export const BUILTIN_KEYWORDS: [string, ID][] = [
   ['cvs', 'cat-health'], ['walgreens', 'cat-health'], ['pharmacy', 'cat-health'], ['dental', 'cat-health'], ['medical', 'cat-health'],
   ['airline', 'cat-travel'], ['delta air', 'cat-travel'], ['united', 'cat-travel'], ['southwest', 'cat-travel'],
   ['airbnb', 'cat-travel'], ['hotel', 'cat-travel'], ['marriott', 'cat-travel'], ['hilton', 'cat-travel'], ['expedia', 'cat-travel'],
-  ['salon', 'cat-shopping'], ['barber', 'cat-shopping'], ['sephora', 'cat-shopping'], ['ulta', 'cat-shopping'],
+  ['salon', 'cat-health'], ['barber', 'cat-health'], ['sephora', 'cat-health'], ['ulta', 'cat-health'],
   ['donation', 'cat-gifts'], ['gofundme', 'cat-gifts'], ['charity', 'cat-gifts'],
 ];
 
@@ -114,7 +114,7 @@ export const BUILTIN_KEYWORDS_ES_MX: [string, ID][] = [
   ['vuelo', 'cat-travel'], ['iberia', 'cat-travel'], ['vueling', 'cat-travel'], ['ryanair', 'cat-travel'], ['aeromexico', 'cat-travel'],
   ['volaris', 'cat-travel'], ['viva aerobus', 'cat-travel'], ['ado ', 'cat-travel'], ['hotel', 'cat-travel'], ['booking', 'cat-travel'],
   ['gimnasio', 'cat-health'], ['smart fit', 'cat-health'], ['basic-fit', 'cat-health'], ['sports world', 'cat-health'],
-  ['peluqueria', 'cat-shopping'], ['barberia', 'cat-shopping'], ['estetica', 'cat-shopping'],
+  ['peluqueria', 'cat-health'], ['barberia', 'cat-health'], ['estetica', 'cat-health'],
   ['donativo', 'cat-gifts'], ['donacion', 'cat-gifts'], ['cruz roja', 'cat-gifts'],
 ];
 

@@ -430,6 +430,8 @@ describe('starter categories (Dec 2026 list)', () => {
     expect(c('ZELLE TO SAM')).toBe('cat-transfer');
     expect(c('BIZUM ENVIADO A LUCIA')).toBe('cat-transfer');
     expect(c('PLANET FITNESS')).toBe('cat-health');
+    expect(c('SEPHORA')).toBe('cat-health');
+    expect(c('PELUQUERIA MARIA')).toBe('cat-health');
     expect(c('STARBUCKS')).toBe('cat-dining');
   });
 });
@@ -438,10 +440,10 @@ describe('moving saved categories to the new list', () => {
   const old = (id: string, name: string, kind: Category['kind'], monthlyBudget = 0): Category => ({ id, name, kind, monthlyBudget });
   const tx = (id: string, description: string, categoryId: string, amount = -100): Transaction =>
     ({ id, accountId: 'a', date: '2026-11-01', description, amount, categoryId, source: 'pdf', createdAt: '', updatedAt: '' });
-  it('renames untouched starters, adds new ones, retires Personal Care into Shopping, splits payments and interest', () => {
+  it('renames untouched starters, adds new ones, folds Personal Care into Health/Fitness, splits payments and interest', () => {
     const categories = [
       old('cat-rent', 'Rent / Mortgage', 'fixed', 120000), old('cat-dining', 'Restaurantes y café', 'variable'),
-      old('cat-health', 'Doctor', 'variable'), old('cat-fees', 'Fees & Interest', 'variable', 2000),
+      old('cat-health', 'Doctor', 'variable', 4000), old('cat-fees', 'Fees & Interest', 'variable', 2000),
       old('cat-transfer', 'Transfers & Card Payments', 'transfer'), old('cat-personal', 'Personal Care', 'variable', 5000),
       old('cat-shopping', 'Shopping', 'variable', 10000), old('my-pets', 'Pets', 'variable', 3000),
     ];
@@ -455,16 +457,16 @@ describe('moving saved categories to the new list', () => {
     const cat = (id: string) => m.categories.find((c) => c.id === id);
     expect(cat('cat-rent')).toMatchObject({ name: 'Rent', monthlyBudget: 120000 });
     expect(cat('cat-dining')?.name).toBe('Food & Drink');
-    expect(cat('cat-health')).toBeUndefined(); // the user renamed it: left alone
+    expect(cat('cat-health')).toMatchObject({ name: 'Doctor', monthlyBudget: 9000 }); // renamed by the user: name kept, Personal Care budget added
     expect(cat('cat-fees')).toMatchObject({ name: 'Fees', monthlyBudget: 2000 });
     expect(cat('cat-transfer')?.name).toBe('Transfers');
     expect(cat('cat-card-payment')).toMatchObject({ kind: 'transfer', monthlyBudget: 0 });
     expect(cat('cat-interest')).toMatchObject({ kind: 'variable' });
     expect(cat('cat-personal')).toMatchObject({ archived: true, monthlyBudget: 0 });
-    expect(cat('cat-shopping')?.monthlyBudget).toBe(15000);
+    expect(cat('cat-shopping')).toBeUndefined();
     expect(cat('my-pets')).toBeUndefined();
-    expect(Object.fromEntries(m.transactions.map((t) => [t.id, t.categoryId]))).toEqual({ 1: 'cat-card-payment', 3: 'cat-interest', 5: 'cat-shopping' });
-    expect(m.rules).toEqual([{ id: 'r1', match: 'barber joe', categoryId: 'cat-shopping' }]);
+    expect(Object.fromEntries(m.transactions.map((t) => [t.id, t.categoryId]))).toEqual({ 1: 'cat-card-payment', 3: 'cat-interest', 5: 'cat-health' });
+    expect(m.rules).toEqual([{ id: 'r1', match: 'barber joe', categoryId: 'cat-health' }]);
   });
   it('runs once and keeps custom categories (through the repo)', async () => {
     const db = await DB.open(indexedDB, `cats-${Math.random()}`);

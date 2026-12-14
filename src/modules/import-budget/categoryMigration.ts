@@ -3,7 +3,7 @@
  *  - renamed: Rent / Mortgage -> Rent, Dining & Coffee -> Food & Drink, Health -> Health/Fitness,
  *    Fees & Interest -> Fees, Transfers & Card Payments -> Transfers (only if the user never renamed them);
  *  - added: Credit Card Payments (transfer), Interest Payments (variable);
- *  - Personal Care is retired: its transactions, rules and budget go to Shopping and it is archived
+ *  - Personal Care is part of Health/Fitness (Dylan): its transactions, rules and budget go there and it is archived
  *    (kept, hidden), unless the user renamed it, which makes it theirs;
  *  - card payments move out of Transfers and interest out of Fees, except transactions the user
  *    categorized by hand.
@@ -49,15 +49,15 @@ export function migrateCategories(args: { categories: Category[]; transactions: 
   const personal = cats.get('cat-personal');
   const retirePersonal = !!personal && !personal.archived && untouched(personal);
   if (retirePersonal) {
-    const shopping = cats.get('cat-shopping')!;
-    shopping.monthlyBudget += personal!.monthlyBudget;
+    const health = cats.get('cat-health')!;
+    health.monthlyBudget += personal!.monthlyBudget;
     personal!.monthlyBudget = 0;
     personal!.archived = true;
-    changedCats.add('cat-shopping').add('cat-personal');
+    changedCats.add('cat-health').add('cat-personal');
   }
 
   for (const t of args.transactions) {
-    if (retirePersonal && t.categoryId === 'cat-personal') { moveTx.set(t.id, 'cat-shopping'); continue; }
+    if (retirePersonal && t.categoryId === 'cat-personal') { moveTx.set(t.id, 'cat-health'); continue; }
     if (args.manualIds.has(t.id)) continue;
     if (t.categoryId === 'cat-transfer' || t.categoryId === 'cat-fees') {
       const guess = categorize(t.description, t.amount, []).categoryId;
@@ -69,6 +69,6 @@ export function migrateCategories(args: { categories: Category[]; transactions: 
   return {
     categories: [...cats.values()].filter((c) => changedCats.has(c.id)),
     transactions: args.transactions.filter((t) => moveTx.has(t.id)).map((t) => ({ ...t, categoryId: moveTx.get(t.id)!, updatedAt: args.now })),
-    rules: retirePersonal ? args.rules.filter((r) => r.categoryId === 'cat-personal').map((r) => ({ ...r, categoryId: 'cat-shopping' })) : [],
+    rules: retirePersonal ? args.rules.filter((r) => r.categoryId === 'cat-personal').map((r) => ({ ...r, categoryId: 'cat-health' })) : [],
   };
 }
