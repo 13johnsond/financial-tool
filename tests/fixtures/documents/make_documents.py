@@ -219,4 +219,21 @@ make('us_portfolio.pdf', [
     [(40, 'Total Cash & Sweep Funds'), (380, '687.40')],
     [(40, 'Total Portfolio Value'), (380, '10,812.40')],
 ])
+# ---------------------------------------------------------------- Few investment words; "Portfolio Value" label with its amounts on the next line
+make('us_selfdirected.pdf', [
+    [(40, 'SAMPLE BANK SELF-DIRECTED INVESTING')],
+    [(40, 'Account Statement'), (300, 'Account: XXX-X2468')],
+    [(40, 'Statement Period 11/01/2026 to 11/30/2026')],
+    None,
+    [(40, 'Portfolio Value')],
+    [(300, '$20,100.00'), (420, '$21,040.55')],
+    None,
+    [(40, 'Account Activity')],
+    [(40, 'Beginning Cash Balance'), (420, '500.00')],
+    [(40, '11/05/2026'), (110, 'Deposit'), (420, '1,000.00')],
+    [(40, '11/12/2026'), (110, 'Buy'), (420, '-800.00')],
+    [(40, 'Ending Cash Balance'), (420, '700.00')],
+    None,
+    [(40, 'Securities offered through Sample Securities LLC, member FINRA and SIPC.')],
+])
 print('ok')

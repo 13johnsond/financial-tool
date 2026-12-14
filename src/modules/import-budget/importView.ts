@@ -4,7 +4,7 @@
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Account, Category, DocumentType } from '../../lib/types';
-import { detectDocumentType } from './documentType';
+import { detectDocumentType, documentScores } from './documentType';
 import { renderInvestmentReview } from './investmentReview';
 import { renderPayslipReview } from './payslipReview';
 import { batchDetail, batchName } from './statementsView';
@@ -439,7 +439,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));
-      check.addEventListener('click', () => showLayoutCheck(input.lines, input.parsed));
+      check.addEventListener('click', () => showLayoutCheck(input.lines, input.parsed, [`document=${input.docType} auto=${input.autoType} ${documentScores(input.lines)}`]));
       wrap.append(check);
     };
     draw();

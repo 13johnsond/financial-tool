@@ -61,6 +61,9 @@ const SUBTOTAL = /^(subtotal|suma parcial|total (equities|stocks|common stocks?|
 // "Total Market Value". Statements print last period's and this period's side by side, or on two
 // lines with their dates, so which is which is worked out from the column headings or the dates.
 const VALUE_LINE = /^(total |net )?(portfolio|account|market|investment|asset) value\b|^total value\b|^net (account|portfolio) value\b|^account total\b|^total (account|portfolio) (balance|market value)\b|^valor (de mercado|de la cartera|total|de la cuenta|del portafolio|de tu cuenta)\b|^valor (del )?portafolio\b/;
+// The same, not at the start of a line: "Your Portfolio Value: $10,812.40", "Summary  Portfolio Value  $…".
+const VALUE_ANYWHERE = /\b(portfolio value|total account value|account value|total market value|net account value|valor de (la )?cartera|valor del portafolio)\b/;
+const LEADING_DATE_RE = /^\s*\d{1,2}[/.-]\d{1,2}\b/;
 const COL_OPEN = /^(prior|previous|beginning|opening|starting|last) ?(month|period|statement|quarter|year|value|balance)?\b|^(as of )?(last|prior) |^(mes|periodo|trimestre) anterior|^(saldo|valor) (anterior|inicial)|^anterior\b|^inicio\b/;
 const COL_CLOSE = /^(current|this|ending|closing|present) ?(month|period|statement|quarter|value|balance)?\b|^(mes|periodo|trimestre) actual|^(saldo|valor) (actual|final)|^actual\b|^final\b|^este (mes|periodo)/;
 const COL_CHANGE = /^(\$ |% )?change\b|^(net )?change in|^variacion|^cambio|^diferencia/;
@@ -170,6 +173,8 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
   let valueCols: ValueColumn[] | null = null;
   /** "Portfolio Value" lines: from columns, or a lone amount (with the line's date, when printed). */
   const generic: { open?: Cents; close?: Cents; date?: string }[] = [];
+  /** A "Portfolio Value" label whose amounts are on the next line (they can sit a little lower). */
+  let pendingValue: TextLine | null = null;
 
   for (const line of lines) {
     const text = line.text.trim();
@@ -180,7 +185,7 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
     // Column headings over account values (outside holdings). A summary heading can share the line.
     if (!inHoldings && !amounts.length && line.cells.length >= 2) {
       const vc = valueColumns(line, format.dateOrder);
-      if (vc) { valueCols = vc; inHoldings = false; continue; }
+      if (vc) { valueCols = vc; inHoldings = false; pendingValue = VALUE_LINE.test(f) || VALUE_ANYWHERE.test(f) ? line : pendingValue; continue; }
     }
     // Section headings.
     if (!amounts.length && f.length < 60) {
@@ -208,8 +213,15 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
     }
 
     // Summary lines. The first amount after the label is "this period" (a second one is often year to date).
-    if (!amounts.length) continue;
-    if (VALUE_LINE.test(f)) {
+    if (!amounts.length) {
+      pendingValue = VALUE_LINE.test(f) || VALUE_ANYWHERE.test(f) ? line : null;
+      continue;
+    }
+    const onlyAmounts = splitTrailingAmounts(text, dec).rest.trim() === '';
+    const labelled = LABELS.find((l) => l.re.test(f));
+    const anywhere = !labelled && !VALUE_LINE.test(f) && !LEADING_DATE_RE.test(f) ? f.match(VALUE_ANYWHERE) : null;
+    if (VALUE_LINE.test(f) || anywhere || (pendingValue && onlyAmounts && pendingValue.page === line.page)) {
+      pendingValue = null;
       const toks = amounts.map((a) => parseMoney(a, dec)).filter((x): x is NonNullable<typeof x> => !!x).map((x) => (x.negativeMarker ? -x.cents : x.cents));
       const g: { open?: Cents; close?: Cents; date?: string } = {};
       const moneyCells = line.cells.filter((c) => parseMoney(c.text, dec) && /^\(?-?[$€]?\s?-?[\d.,]+\)?(\s?(€|EUR|USD|MXN))?$/.test(c.text.trim()));
@@ -223,7 +235,7 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
         }
       } else if (toks.length === 1) {
         g.close = toks[0];
-        g.date = findDates(f, format.dateOrder)[0];
+        g.date = findDates(anywhere ? f.slice(anywhere.index!) : f, format.dateOrder)[0];
       } else if (toks.length >= 2) {
         // No headings: last period's value comes first (a third number would be the change).
         g.open = toks[0]; g.close = toks[1];
@@ -231,7 +243,8 @@ export function parseInvestment(lines: TextLine[], opts: { region?: StatementReg
       if (g.open !== undefined || g.close !== undefined) generic.push(g);
       continue;
     }
-    const label = LABELS.find((l) => l.re.test(f));
+    pendingValue = null;
+    const label = labelled;
     if (!label) continue;
     // Under "Prior Month | This Month" headings take this period's column; otherwise the first amount.
     let tok = parseMoney(amounts[0]!, dec);
