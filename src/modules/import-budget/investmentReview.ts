@@ -5,7 +5,8 @@
  */
 import type { AppContext } from '../../lib/module';
 import type { Account, DocumentType } from '../../lib/types';
-import { h } from '../../lib/dom';
+import { h, moneyInput } from '../../lib/dom';
+import { centsToInput, parseMoney } from '../../lib/money';
 import { newId, todayLocal } from '../../lib/id';
 import { locale, t } from '../../lib/i18n';
 import { CURRENCIES } from '../../lib/currencies';
@@ -31,6 +32,8 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
   let targetId = accounts.find((a) => a.id === input.chosenAccountId)?.id ?? match.account?.id ?? NEW;
   let userPicked = false;
   let userTouchedBal = false;
+  /** The account value was not found on the statement, so the user types it. */
+  const typed = inv.closingValue === undefined;
   let balTicked = false;
 
   return new Promise((resolve) => {
@@ -118,8 +121,29 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
       if (inv.warnings.length || input.ocrLines.length) {
         const w = h('div', { class: 'st-card' });
         if (input.ocrLines.length) w.append(h('p', { class: 'st-muted' }, t('This statement was read from a scan or photo. Check the amounts against the paper.')));
-        for (const x of inv.warnings) w.append(h('p', { class: 'st-muted' }, investmentWarning(x)));
+        for (const x of inv.warnings.filter((x) => !(typed && /account value on this statement/.test(x)))) w.append(h('p', { class: 'st-muted' }, investmentWarning(x)));
         wrap.append(w);
+      }
+
+      // ---- Account value typed by the user, when the statement's could not be read.
+      if (typed) {
+        const amount = moneyInput('value', centsToInput(inv.closingValue));
+        const date = h('input', { type: 'date', value: inv.periodEnd ?? todayLocal(), 'aria-label': t('As of') });
+        const msg = h('p', { class: 'st-muted', role: 'status' });
+        const use = h('button', { type: 'button' }, t('Use this value'));
+        use.addEventListener('click', () => {
+          const v = parseMoney(amount.value);
+          if (v === null || v < 0) { msg.textContent = t('Enter the amount, e.g. 10812.40'); return; }
+          inv.closingValue = v;
+          inv.periodEnd = date.value || todayLocal();
+          userTouchedBal = true; balTicked = true;
+          draw();
+        });
+        wrap.append(h('div', { class: 'st-card' }, h('h3', {}, t('Account value')),
+          h('p', { class: inv.closingValue === undefined ? 'st-warn' : 'st-muted' }, inv.closingValue === undefined
+            ? t('The account value could not be read on this statement. Type it here: it is usually called “Portfolio Value”, “Account Value” or “Ending Value” (this period’s, not last period’s).')
+            : t('Typed by you. You can change it.')),
+          h('label', {}, `${t('Account value')} `, amount), h('label', {}, `${t('As of')} `, date), use, msg));
       }
 
       // ---- Account value

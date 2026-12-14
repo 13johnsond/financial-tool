@@ -1007,4 +1007,10 @@ export const ES: Record<string, string> = {
   "Review and delete them": "Revisarlas y eliminarlas",
   "An earlier version kept a copy of {n} statement on this device. Statement files are no longer kept.": "Una versión anterior guardó una copia de {n} estado de cuenta en este dispositivo. Ya no se guardan los archivos.",
   "An earlier version kept copies of {n} statements on this device. Statement files are no longer kept.": "Una versión anterior guardó copias de {n} estados de cuenta en este dispositivo. Ya no se guardan los archivos.",
+  "As of": "Al día",
+  "Use this value": "Usar este valor",
+  "Enter the amount, e.g. 10812.40": "Escribe el importe, por ejemplo 10812,40",
+  "Account value": "Valor de la cuenta",
+  "The account value could not be read on this statement. Type it here: it is usually called “Portfolio Value”, “Account Value” or “Ending Value” (this period’s, not last period’s).": "No se pudo leer el valor de la cuenta en este estado de cuenta. Escríbelo aquí: suele llamarse “Valor de la cartera”, “Portfolio Value”, “Account Value” o “Ending Value” (el de este periodo, no el del anterior).",
+  "Typed by you. You can change it.": "Lo escribiste tú. Puedes cambiarlo.",
 };
