@@ -55,7 +55,8 @@ export const homeView: FeatureModule = {
             baseCurrencyPicker(),
             h('div', { class: 'actions' },
               h('button', { class: 'btn primary', onclick: () => ctx.go('accounts') }, t('Add an account')),
-              h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income'))))
+              h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income')),
+              h('button', { class: 'btn', onclick: () => ctx.go('help') }, t('How it works'))))
         : h('section', { class: 'card stats' },
             stat(t('Net worth'), m(tot.netWorth), tot.netWorth < 0 ? 'neg' : ''),
             stat(t('Cash'), m(tot.cash)),
