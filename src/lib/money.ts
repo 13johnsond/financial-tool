@@ -86,10 +86,15 @@ export function monthlyIncome(i: Pick<IncomeSource, 'amount' | 'frequency'>): Ce
 /** GUESS used when a before-tax income has no tax rate of its own. */
 export const DEFAULT_TAX_PERCENT = 25;
 
+/** Percent of before-tax pay that does not reach the bank: tax plus other paycheck deductions. */
+export function takenOutPercent(i: Pick<IncomeSource, 'taxPercent' | 'deductionsPercent'>): number {
+  return Math.min(100, (i.taxPercent ?? DEFAULT_TAX_PERCENT) + (i.deductionsPercent ?? 0));
+}
+
 /** Monthly take-home pay: net incomes as entered, gross incomes minus their estimated tax. */
-export function monthlyTakeHome(i: Pick<IncomeSource, 'amount' | 'frequency' | 'basis' | 'taxPercent'>): Cents {
+export function monthlyTakeHome(i: Pick<IncomeSource, 'amount' | 'frequency' | 'basis' | 'taxPercent' | 'deductionsPercent'>): Cents {
   if (i.basis === 'net') return monthlyIncome(i);
-  const keep = 1 - (i.taxPercent ?? DEFAULT_TAX_PERCENT) / 100;
+  const keep = 1 - takenOutPercent(i) / 100;
   return Math.round((i.amount * PERIODS_PER_YEAR[i.frequency] * keep) / 12);
 }
 

@@ -3,7 +3,13 @@
  * All on the device.
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
-import type { Account, Category } from '../../lib/types';
+import type { Account, Category, DocumentType } from '../../lib/types';
+import { detectDocumentType } from './documentType';
+import { renderInvestmentReview } from './investmentReview';
+import { renderPayslipReview } from './payslipReview';
+import { batchDetail } from './statementsView';
+import { NEW, showLayoutCheck, storedFile, type ReviewResult } from './reviewShared';
+import type { OcrTextLine } from './ocr/ocrLines';
 import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
 import { parseStatement, type ParsedStatement, type StatementRegion } from './parseStatement';
 import { detectAccount, fillBlanks, matchAccount, newAccountFromStatement, suggestAccountName, type DetectedAccount } from './detectAccount';
@@ -16,8 +22,7 @@ import { flagUncertainRows } from './ocr/ocrLines';
 import { isImageFile, photoPicker } from './ocr/photoPicker';
 import { PdfHasNoTextError } from './extractText';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
-import { h, sheet } from '../../lib/dom';
-import { layoutReport } from './layoutReport';
+import { h } from '../../lib/dom';
 import { newId, todayLocal } from '../../lib/id';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
@@ -45,6 +50,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('h2', {}, t('Import a statement')),
     h('p', { class: 'st-muted' },
       t('Your statement is read on this device only. Nothing is uploaded. A PDF downloaded from your bank\'s website or app works best. Scanned PDFs and photos of paper statements work too.')),
+    h('p', { class: 'st-muted' }, t('Bank, credit card and investment statements and pay stubs (nóminas, recibos de nómina) are each read in their own way. The app tells which kind it is, and you can change it.')),
   );
   // Default: work out the account from the statement (and add it if it is new).
   const select = h('select', { 'aria-label': t('Account') },
@@ -70,7 +76,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
       for (const src of sources) {
         const read = await readStatement(src, status, region());
         if (!read) continue;
-        const saved = await renderReview(root, ctx, repo, { ...read, source: src, chosenAccountId: select.value || undefined, keepFile: keep.checked }, sources.length > 1);
+        const saved = await renderDocument(root, ctx, repo, { ...read, source: src, chosenAccountId: select.value || undefined, keepFile: keep.checked }, sources.length > 1);
         if (!saved) break;
       }
     } finally {
@@ -95,7 +101,18 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   wrap.append(h('button', { type: 'button', onclick: () => ctx.go('statements') }, t('See all statements')));
 }
 
-interface ReadStatement { lines: TextLine[]; parsed: ParsedStatement; name: string }
+interface ReadStatement {
+  lines: TextLine[];
+  parsed: ParsedStatement;
+  name: string;
+  /** Format picked on the Import screen, if any. */
+  region?: StatementRegion;
+  /** Lines read by the scan reader (photos, scans), to highlight rows that were hard to read. */
+  ocrLines: OcrTextLine[];
+  /** What kind of document it is: found automatically, changed by the user on the review screen. */
+  docType: DocumentType;
+  autoType: DocumentType;
+}
 
 type StatementSource = { kind: 'pdf'; file: File } | { kind: 'photos'; files: File[] };
 
@@ -117,12 +134,9 @@ async function readStatement(src: StatementSource, status: HTMLElement, region?:
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const read: ReadResult = src.kind === 'pdf' ? await readStatementFile(src.file, password, onProgress) : await readStatementImages(src.files, onProgress);
-      const parsed = parseStatement(read.lines, { region });
-      if (read.ocrLines.length) {
-        flagUncertainRows(parsed.transactions, read.ocrLines);
-        parsed.warnings.unshift(t('This statement was read from a scan or photo. Check the dates and amounts against the paper, especially highlighted rows.'));
-      }
-      return { lines: read.lines, parsed, name };
+      const parsed = parseBankOrCard(read.lines, read.ocrLines, region);
+      const docType = detectDocumentType(read.lines, parsed.kind, !!parsed.reconciliation?.ok).type;
+      return { lines: read.lines, parsed, name, region, ocrLines: read.ocrLines, docType, autoType: docType };
     } catch (e) {
       if (e instanceof NeedsPasswordError) {
         // window.prompt is plain but works everywhere, including iOS home-screen apps.
@@ -144,17 +158,54 @@ async function readStatement(src: StatementSource, status: HTMLElement, region?:
   return null;
 }
 
-interface ReviewInput extends ReadStatement {
+function parseBankOrCard(lines: TextLine[], ocrLines: OcrTextLine[], region?: StatementRegion, kind?: 'bank' | 'credit-card'): ParsedStatement {
+  const parsed = parseStatement(lines, { region, kind });
+  if (ocrLines.length) {
+    flagUncertainRows(parsed.transactions, ocrLines);
+    parsed.warnings.unshift(t('This statement was read from a scan or photo. Check the dates and amounts against the paper, especially highlighted rows.'));
+  }
+  return parsed;
+}
+
+
+/** Show the review screen for the kind of document, switching when the user says it is another kind. */
+async function renderDocument(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, input: ReviewInput, more: boolean): Promise<boolean> {
+  for (;;) {
+    const r = input.docType === 'investment' ? await renderInvestmentReview(root, ctx, repo, input, more, docTypePicker(input))
+      : input.docType === 'income' ? await renderPayslipReview(root, ctx, repo, input, more, docTypePicker(input))
+      : await renderReview(root, ctx, repo, input, more);
+    if (typeof r === 'boolean') return r;
+    input.docType = r.switchTo;
+    if (r.switchTo === 'bank' || r.switchTo === 'credit-card') input.parsed = parseBankOrCard(input.lines, input.ocrLines, input.region, r.switchTo);
+  }
+}
+
+/** "This is: [Bank statement ▾]". Picking another kind re-reads the document that way. */
+export function docTypePicker(input: Pick<ReadStatement, 'docType' | 'autoType'>): (onPick: (t: DocumentType) => void) => HTMLElement {
+  return (onPick) => {
+    const labels: [DocumentType, string][] = [
+      ['bank', t('Bank statement')], ['credit-card', t('Credit card statement')],
+      ['investment', t('Investment or retirement statement')], ['income', t('Pay stub or payslip')],
+    ];
+    const sel = h('select', { 'aria-label': t('What kind of document is this?') }, ...labels.map(([v, l]) => h('option', { value: v, selected: v === input.docType }, l)));
+    sel.addEventListener('change', () => onPick(sel.value as DocumentType));
+    return h('div', { class: 'st-card' }, h('label', {}, `${t('This is a')} `, sel),
+      h('p', { class: 'st-muted' }, input.docType === input.autoType
+        ? t('Found automatically. If it is wrong, pick the right kind: each kind is read differently.')
+        : t('You picked this. The document was read again as this kind.')));
+  };
+}
+
+export interface ReviewInput extends ReadStatement {
   source: StatementSource;
   /** Account picked on the first screen; otherwise it is found (or made) from the statement. */
   chosenAccountId?: string;
   keepFile: boolean;
 }
 
-const NEW = '__new__';
 
-/** Resolves true when saved, false when cancelled. */
-async function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, input: ReviewInput, more: boolean): Promise<boolean> {
+/** Bank and card statements. Resolves true when saved, false when cancelled. */
+async function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, input: ReviewInput, more: boolean): Promise<ReviewResult> {
   const [accountsAll, rules, existing, baseCurrency] = await Promise.all([repo.accounts(), repo.rules(), repo.transactions(), repo.baseCurrency()]);
   await ensureCategories(repo);
   const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
@@ -164,7 +215,8 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
   let userPickedAccount = false;
   const suggested = suggestAccountName(detected);
   const fresh = newAccountFromStatement(detected, { id: newId(), name: suggested, baseCurrency, now: new Date().toISOString(), today: todayLocal() });
-  let targetId = input.chosenAccountId ?? match.account?.id ?? NEW;
+  const chosen = accounts.find((a) => a.id === input.chosenAccountId && a.type !== 'investment' && a.type !== 'retirement');
+  let targetId = chosen?.id ?? match.account?.id ?? NEW;
   let newName = suggested;
 
   // What the user changed, by row number, so it survives switching accounts.
@@ -191,6 +243,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       root.append(wrap);
       wrap.append(h('h2', {}, t('Review {file}', { file: p.batch.fileName })), h('p', { class: 'st-muted' },
         `${t('{start} to {end}', { start: p.batch.periodStart ?? '?', end: p.batch.periodEnd ?? '?' })} · ${tn(p.rows.length, '{n} transaction found', '{n} transactions found')}`));
+      wrap.append(docTypePicker(input)((switchTo) => resolve({ switchTo })));
 
       // ---- Which account
       const acctCard = h('div', { class: 'st-card' }, h('h3', {}, t('Account')));
@@ -370,7 +423,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
           try { file = await storedFile(input); } catch (e) { console.error(e); }
         }
         await saveImport(repo, {
-          batch: p.batch, transactions: rows.map(({ r }) => r.tx),
+          batch: { ...p.batch, docType: account.type === 'credit_card' ? 'credit-card' : 'bank' }, transactions: rows.map(({ r }) => r.tx),
           account: isNew ? { ...account, name: newName.trim() } : account, isNew, detected,
           decision, applyBalance: balBox.checked && !balBox.hidden, file, today: todayLocal(), now,
         });
@@ -394,33 +447,11 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));
-      check.addEventListener('click', () => showLayoutCheck(input));
+      check.addEventListener('click', () => showLayoutCheck(input.lines, input.parsed));
       wrap.append(check);
     };
     draw();
   });
-}
-
-/** Shows the masked layout check and lets the user copy it. Nothing is sent anywhere by the app. */
-function showLayoutCheck(input: ReviewInput): void {
-  const text = layoutReport(input.lines, input.parsed);
-  const area = h('textarea', { readonly: true, rows: 14, class: 'st-report' }, text);
-  const copy = h('button', { type: 'button', class: 'btn primary' }, t('Copy'));
-  copy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(text); copy.textContent = t('Copied'); }
-    catch { area.select(); }
-  });
-  sheet(t('Layout check'), h('div', { class: 'form' },
-    h('p', { class: 'muted' }, t('This shows how the statement is laid out and how each line was read. Names, numbers, dates and amounts are replaced with placeholders. Read it first, then share it if you are comfortable.')),
-    area, copy));
-}
-
-/** The original file(s) to keep: the PDF, or every photo of a paper statement (in page order). */
-async function storedFile(input: ReviewInput): Promise<StoredFileInput> {
-  const src = input.source;
-  if (src.kind === 'pdf') return { name: src.file.name, type: src.file.type || 'application/pdf', data: await src.file.arrayBuffer() };
-  const pages = await Promise.all(src.files.map(async (f) => ({ mimeType: f.type || 'image/jpeg', data: await f.arrayBuffer() })));
-  return { name: input.name, type: pages[0]!.mimeType, data: pages[0]!.data, pages: pages.slice(1) };
 }
 
 /** "Credit limit $5,000.00 · Minimum payment $35.00 · Due on day 10 · 24.99% APR" for a new card. */
@@ -458,6 +489,7 @@ export function categorySelect(categories: Category[], value?: string): HTMLSele
 }
 
 async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Account[], refresh: () => void): Promise<HTMLElement> {
+  const incomes = await repo.incomes();
   const batches = (await repo.batches()).sort((a, b) => b.importedAt.localeCompare(a.importedAt)).slice(0, 10);
   const card = h('div', { class: 'st-card' }, h('h3', {}, t('Recent imports')));
   if (!batches.length) { card.append(h('p', { class: 'st-muted' }, t('None yet.'))); return card; }
@@ -465,16 +497,22 @@ async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Ac
     const undo = h('button', { type: 'button' }, t('Undo'));
     undo.addEventListener('click', async () => {
       const acctName = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
-      let msg = tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName });
+      let msg = b.docType === 'income'
+        ? t('Remove the pay stub {file}? The income it updated goes back to how it was before.', { file: b.fileName })
+        : b.docType === 'investment'
+          ? t('Remove the investment statement {file}? The account value goes back to how it was before.', { file: b.fileName })
+          : tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName });
       if (await undoRemovesAccount(repo, b)) msg += ` ${t('The account “{account}” added by this import will be removed too.', { account: acctName })}`;
       if (!window.confirm(msg)) return;
       const r = await undoImport(repo, b, new Date().toISOString());
-      ctx.toast(tn(r.removed, 'Removed {n} transaction', 'Removed {n} transactions'));
+      ctx.toast(b.docType === 'income' || b.docType === 'investment' ? t('Import undone') : tn(r.removed, 'Removed {n} transaction', 'Removed {n} transactions'));
       refresh();
     });
-    const acct = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
+    const acct = b.docType === 'income'
+      ? incomes.find((i) => i.id === b.incomeId)?.name ?? t('Pay stubs')
+      : accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
     card.append(h('div', { class: 'st-row' },
-      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${tn(b.transactionCount, '{n} transaction', '{n} transactions')} · ${b.importedAt.slice(0, 10)}`)),
+      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${batchDetail(ctx, b)} · ${b.importedAt.slice(0, 10)}`)),
       undo));
   }
   return card;

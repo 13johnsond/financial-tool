@@ -51,6 +51,18 @@ const KNOWN_BANKS: [RegExp, string, boolean?][] = [
   [/\bgoldman sachs\b|\bapple card\b/, 'Apple Card'],
   [/\bsofi\b/, 'SoFi'],
   [/\bchime\b/, 'Chime', true],
+  // US brokers and retirement plans
+  [/\bvanguard\b/, 'Vanguard'],
+  [/\be\*? ?trade\b/, 'E*TRADE'],
+  [/\brobinhood\b/, 'Robinhood'],
+  [/\bmerrill( lynch| edge)?\b/, 'Merrill'],
+  [/\bmorgan stanley\b/, 'Morgan Stanley'],
+  [/\bedward jones\b/, 'Edward Jones'],
+  [/\btiaa\b/, 'TIAA'],
+  [/\bempower\b/, 'Empower', true],
+  [/\binteractive brokers\b/, 'Interactive Brokers'],
+  [/\bbetterment\b/, 'Betterment'],
+  [/\bwealthfront\b/, 'Wealthfront'],
   // Spain
   [/\bsantander\b/, 'Santander'],
   [/\bbbva\b/, 'BBVA'],
@@ -68,6 +80,11 @@ const KNOWN_BANKS: [RegExp, string, boolean?][] = [
   [/\brevolut\b/, 'Revolut'],
   [/\bn26\b/, 'N26'],
   [/\bwise\b/, 'Wise', true],
+  [/\bmyinvestor\b/, 'MyInvestor'],
+  [/\bindexa capital\b/, 'Indexa Capital'],
+  [/\brenta 4\b/, 'Renta 4'],
+  [/\binversis\b/, 'Inversis'],
+  [/\bfinizens\b/, 'Finizens'],
   // Mexico
   [/\bbanorte\b/, 'Banorte'],
   [/\bciti ?banamex\b|\bbanamex\b/, 'Banamex'],
@@ -81,6 +98,12 @@ const KNOWN_BANKS: [RegExp, string, boolean?][] = [
   [/\bbanregio\b/, 'Banregio'],
   [/\bbanbajio\b|\bbanco del bajio\b/, 'BanBajío'],
   [/\bafirme\b/, 'Afirme'],
+  [/\bgbm\b/, 'GBM', true],
+  [/\bactinver\b/, 'Actinver'],
+  [/\bprofuturo\b/, 'Profuturo'],
+  [/\bafore sura\b|\bsura\b/, 'SURA', true],
+  [/\bpensionissste\b/, 'PENSIONISSSTE'],
+  [/\bafore coppel\b/, 'Afore Coppel'],
 ];
 
 const TOP_LINES = 10;
@@ -89,7 +112,7 @@ const TOP_LINES = 10;
 const PRODUCT_WORDS = /^(visa|mastercard|master|signature|platinum|gold|classic|rewards?|checking|savings|everyday|statement|account|credit|debit|card|cuenta|cuentas|corriente|cheques|ahorros?|nomina|tarjeta|tarjetas|extracto|estado|de|del|credito|debito|s\.?a\.?|n\.?a\.?|fsb|inc\.?|ltd\.?|c\.?v\.?|ibm|institucion|banca|multiple|grupo|financiero|mexico)$/;
 const CORP_TAIL = /[\s,]+(s\.?\s?a\.?(\s+de\s+c\.?\s?v\.?)?|n\.?\s?a\.?|fsb|inc\.?|ltd\.?|s\.?l\.?)\s*$/i;
 
-function displayCase(s: string): string {
+export function displayCase(s: string): string {
   if (s !== s.toUpperCase()) return s;
   return s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 }
@@ -99,10 +122,10 @@ function genericInstitution(line: string): string | undefined {
   for (const seg of line.split(/\s+[-–|·]\s+|\s{2,}/)) {
     const f = fold(seg);
     // English: "<name> Bank", "<name> Credit Union". Keep up to the keyword.
-    let m = f.match(/^(.*?\b(?:bank|credit union|savings bank|trust))\b/);
+    let m = f.match(/^(.*?\b(?:bank|credit union|savings bank|trust|brokerage|securities|investments|wealth management|asset management))\b/);
     if (m && m[1]!.trim().split(/\s+/).length <= 6) return displayCase(seg.slice(0, m[1]!.length).trim());
     // Spanish: "Banco <name>", "Caja <name>". Keep the following words until a product or company word.
-    m = f.match(/\b(banco|caja rural|caja de ahorros|caja)\b/);
+    m = f.match(/\b(banco|caja rural|caja de ahorros|caja|afore|casa de bolsa|gestora)\b/);
     if (m) {
       const start = m.index!;
       const words = seg.slice(start).replace(CORP_TAIL, '').split(/\s+/);
@@ -118,10 +141,14 @@ function genericInstitution(line: string): string | undefined {
   return undefined;
 }
 
-export function detectInstitution(lines: TextLine[]): string | undefined {
+/**
+ * topOnly: look only at the top of page 1. Investment statements need this: their holdings name
+ * fund companies (Vanguard, Fidelity, Schwab...) that are not the firm sending the statement.
+ */
+export function detectInstitution(lines: TextLine[], opts: { topOnly?: boolean } = {}): string | undefined {
   const page1 = lines.filter((l) => l.page === 1);
   const top = fold(page1.slice(0, TOP_LINES).map((l) => l.text).join('\n'));
-  const all = fold(page1.map((l) => l.text).join('\n'));
+  const all = opts.topOnly ? fold(page1.slice(0, 4).map((l) => l.text).join('\n')) : fold(page1.map((l) => l.text).join('\n'));
   for (const [re, name, topOnly] of KNOWN_BANKS) if (re.test(topOnly ? top : all)) return name;
   for (const l of page1.slice(0, TOP_LINES)) {
     const g = genericInstitution(l.text.trim());
@@ -220,9 +247,11 @@ export function suggestAccountName(d: DetectedAccount): string {
   if (bank) {
     if (d.type === 'credit_card') return t('{bank} credit card', { bank });
     if (d.type === 'savings') return t('{bank} savings', { bank });
+    if (d.type === 'investment') return t('{bank} investments', { bank });
+    if (d.type === 'retirement') return t('{bank} retirement', { bank });
     return t('{bank} checking', { bank });
   }
-  const base = d.type === 'credit_card' ? t('Credit card') : d.type === 'savings' ? t('Savings') : t('Checking');
+  const base = d.type === 'credit_card' ? t('Credit card') : d.type === 'savings' ? t('Savings') : d.type === 'investment' ? t('Investment') : d.type === 'retirement' ? t('Retirement') : t('Checking');
   return d.last4 ? `${base} ••${d.last4}` : base;
 }
 

@@ -29,20 +29,20 @@ function monthLabel(ym: string): string {
 }
 
 async function draw(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): Promise<void> {
-  const [batches, accounts, stored] = await Promise.all([repo.batches(), repo.accounts(), repo.statementFileIds()]);
+  const [batches, accounts, incomes, stored] = await Promise.all([repo.batches(), repo.accounts(), repo.incomes(), repo.statementFileIds()]);
   root.replaceChildren();
   const wrap = h('div', { class: 'st-wrap' });
   root.append(wrap);
   wrap.append(h('h2', {}, t('Statements')),
     h('p', { class: 'st-muted' }, t('Every statement you imported, by account and month. Copies are kept on this device only, and are included in your backups.')));
-  const groups = groupStatements(batches, accounts);
+  const groups = groupStatements(batches, accounts, incomes, t('Pay stubs'));
   if (!groups.length) {
     wrap.append(h('div', { class: 'st-card' }, h('p', {}, t('No statements yet.')),
       h('button', { type: 'button', onclick: () => ctx.go('import') }, t('Import a statement'))));
     return;
   }
   for (const g of groups) {
-    const card = h('div', { class: 'st-card' }, h('h3', {}, `${g.account.name}${g.account.last4 ? ` ••${g.account.last4}` : ''}`));
+    const card = h('div', { class: 'st-card' }, h('h3', {}, g.title));
     for (const m of g.months) {
       card.append(h('div', { class: 'st-muted st-month' }, monthLabel(m.month)));
       for (const b of m.batches) {
@@ -72,12 +72,20 @@ async function draw(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): P
         }
         card.append(h('div', { class: 'st-stmt' },
           h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' },
-            `${t('{start} to {end}', { start: b.periodStart ?? '?', end: b.periodEnd ?? '?' })} · ${tn(b.transactionCount, '{n} transaction', '{n} transactions')}`)),
+            `${t('{start} to {end}', { start: b.periodStart ?? '?', end: b.periodEnd ?? '?' })} · ${batchDetail(ctx, b)}`)),
           actions));
       }
     }
     wrap.append(card);
   }
+}
+
+/** "12 transactions", or an investment's value, or a pay stub's net pay. */
+export function batchDetail(ctx: Pick<AppContext, 'money'>, b: ImportBatch): string {
+  const cur = b.summary?.currency ?? 'USD';
+  if (b.docType === 'investment') return b.summary?.value !== undefined ? t('Investment statement · value {amount}', { amount: ctx.money(b.summary.value, cur) }) : t('Investment statement');
+  if (b.docType === 'income') return b.summary?.net !== undefined ? t('Pay stub · net pay {amount}', { amount: ctx.money(b.summary.net, cur) }) : t('Pay stub');
+  return tn(b.transactionCount, '{n} transaction', '{n} transactions');
 }
 
 async function viewFile(repo: StatementsRepo, b: ImportBatch): Promise<void> {

@@ -6,6 +6,7 @@ import type { Account, ImportBatch, StatementFile, Transaction } from '../../lib
 import { undoBalance, type BalanceDecision } from './accountBalance';
 import { fillBlanks, type DetectedAccount } from './detectAccount';
 import type { StatementsRepo } from './repo';
+import { undoPayslip } from './saveIncome';
 
 /** The original file. Photos of a paper statement: the first photo, plus the other pages in order. */
 export interface StoredFileInput { name: string; type: string; data: ArrayBuffer; pages?: { mimeType: string; data: ArrayBuffer }[] }
@@ -17,6 +18,8 @@ export interface SaveImportArgs {
   account: Account;
   isNew: boolean;
   detected?: DetectedAccount;
+  /** More details to save on the account (an investment statement's holdings). */
+  accountPatch?: Partial<Account>;
   decision: BalanceDecision;
   applyBalance: boolean;
   /** Original file to keep on the device, if the user wants copies kept. */
@@ -33,6 +36,7 @@ export async function saveImport(repo: StatementsRepo, a: SaveImportArgs): Promi
   if (a.isNew) {
     account = {
       ...a.account,
+      ...a.accountPatch,
       balance: canApply ? (a.decision as { balance: number }).balance : 0,
       balanceAsOf: canApply ? (a.decision as { asOf: string }).asOf : a.today,
       createdAt: a.now,
@@ -43,7 +47,8 @@ export async function saveImport(repo: StatementsRepo, a: SaveImportArgs): Promi
   } else {
     // Re-read the account so nothing edited meanwhile is lost.
     account = (await repo.accounts()).find((x) => x.id === a.account.id) ?? a.account;
-    const patch = a.detected ? fillBlanks(account, a.detected) : null;
+    const filled = a.detected ? fillBlanks(account, a.detected) : null;
+    const patch = filled || a.accountPatch ? { ...filled, ...a.accountPatch } : null;
     if (canApply) {
       const d = a.decision as { balance: number; asOf: string };
       await repo.setBalanceUndo(batch.id, { accountId: account.id, previousBalance: account.balance, previousAsOf: account.balanceAsOf, appliedBalance: d.balance, appliedAsOf: d.asOf });
@@ -78,7 +83,8 @@ export async function undoRemovesAccount(repo: StatementsRepo, batch: ImportBatc
 }
 
 /** Remove an import's transactions and stored file, put the old balance back, and remove an account it created if now unused. */
-export async function undoImport(repo: StatementsRepo, batch: ImportBatch, now: string): Promise<{ removed: number; accountRemoved: boolean }> {
+export async function undoImport(repo: StatementsRepo, batch: ImportBatch, now: string): Promise<{ removed: number; accountRemoved: boolean; incomeRemoved?: boolean }> {
+  if (batch.docType === 'income') return { removed: 0, accountRemoved: false, ...(await undoPayslip(repo, batch)) };
   const removeAccount = await undoRemovesAccount(repo, batch);
   const ids = (await repo.transactions()).filter((t) => t.importBatchId === batch.id).map((t) => t.id);
   await repo.deleteTransactions(ids);

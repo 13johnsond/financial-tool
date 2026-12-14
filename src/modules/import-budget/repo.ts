@@ -2,13 +2,14 @@
  * The slice of on-device storage (IndexedDB via lib/db.ts) that the import and budget screens use.
  */
 import type { DB } from '../../lib/db';
-import type { Account, Category, CategoryRule, ID, ImportBatch, StatementFile, Transaction } from '../../lib/types';
+import type { Account, Category, CategoryRule, ID, ImportBatch, IncomeSource, StatementFile, Transaction } from '../../lib/types';
 import { localDefaultCategories } from './categoryNames';
 import { CATEGORIES_VERSION, migrateCategories } from './categoryMigration';
 import type { BalanceUndo } from './accountBalance';
 
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 const UNDO_KEY = 'importBudget.balanceUndo.';
+const INCOME_UNDO_KEY = 'importBudget.incomeUndo.';
 const KEEP_FILES_KEY = 'importBudget.keepFiles';
 const CAT_VERSION_KEY = 'importBudget.categoriesVersion';
 
@@ -47,7 +48,16 @@ export interface StatementsRepo {
   categoriesVersion(): Promise<number>;
   setCategoriesVersion(v: number): Promise<void>;
   setKeepFiles(on: boolean): Promise<void>;
+  incomes(): Promise<IncomeSource[]>;
+  putIncome(i: IncomeSource): Promise<void>;
+  deleteIncome(id: ID): Promise<void>;
+  /** What a pay stub import changed on the Income screen, so "Undo" can put it back. */
+  incomeUndo(batchId: ID): Promise<IncomeUndo | undefined>;
+  setIncomeUndo(batchId: ID, u: IncomeUndo | null): Promise<void>;
 }
+
+/** previous = the income before the import (null: the import created it). applied = what the import saved. */
+export interface IncomeUndo { incomeId: ID; previous: IncomeSource | null; applied: IncomeSource | null }
 
 export function repoFromDb(db: DB): StatementsRepo {
   return {
@@ -79,6 +89,11 @@ export function repoFromDb(db: DB): StatementsRepo {
     categoriesVersion: () => db.getSetting<number>(CAT_VERSION_KEY, 1),
     setCategoriesVersion: (v) => db.setSetting(CAT_VERSION_KEY, v),
     setKeepFiles: (on) => db.setSetting(KEEP_FILES_KEY, on),
+    incomes: () => db.all('incomes'),
+    putIncome: (i) => db.put('incomes', i),
+    deleteIncome: (id) => db.delete('incomes', id),
+    incomeUndo: async (id) => (await db.getSetting<IncomeUndo | null>(`${INCOME_UNDO_KEY}${id}`, null)) ?? undefined,
+    setIncomeUndo: async (id, u) => { if (u) await db.setSetting(`${INCOME_UNDO_KEY}${id}`, u); else await db.delete('settings', `${INCOME_UNDO_KEY}${id}`); },
   };
 }
 
