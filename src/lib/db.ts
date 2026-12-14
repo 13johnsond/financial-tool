@@ -3,10 +3,11 @@
  * Bump DB_VERSION and add a step in upgrade() to change the schema; never delete user data in an upgrade.
  */
 import { t } from './i18n';
-import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, Transaction } from './types';
+import { b64, unb64 } from './base64';
+import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, StatementFile, Transaction } from './types';
 
 export const DB_NAME = 'financial-tool';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export interface StoreMap {
   accounts: Account;
@@ -16,9 +17,10 @@ export interface StoreMap {
   categoryRules: CategoryRule;
   importBatches: ImportBatch;
   settings: SettingRecord;
+  statementFiles: StatementFile;
 }
 export type StoreName = keyof StoreMap;
-export const STORE_NAMES: StoreName[] = ['accounts', 'incomes', 'transactions', 'categories', 'categoryRules', 'importBatches', 'settings'];
+export const STORE_NAMES: StoreName[] = ['accounts', 'incomes', 'transactions', 'categories', 'categoryRules', 'importBatches', 'settings', 'statementFiles'];
 
 export const DEFAULT_SETTINGS: Settings = { baseCurrency: 'USD', allowRateDownloads: false };
 
@@ -36,6 +38,16 @@ function upgrade(db: IDBDatabase, oldVersion: number) {
     db.createObjectStore('importBatches', { keyPath: 'id' }).createIndex('accountId', 'accountId');
     db.createObjectStore('settings', { keyPath: 'key' });
   }
+  if (oldVersion < 2) {
+    db.createObjectStore('statementFiles', { keyPath: 'id' }).createIndex('accountId', 'accountId');
+  }
+}
+
+/** Backups are JSON, so statement files travel as base64 text. */
+type BackupStatementFile = Omit<StatementFile, 'data'> & { data: string };
+const toBackup = (f: StatementFile): BackupStatementFile => ({ ...f, data: b64(f.data) });
+function fromBackup(f: BackupStatementFile | StatementFile): StatementFile {
+  return typeof f.data === 'string' ? { ...f, data: unb64(f.data).buffer } : (f as StatementFile);
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -87,6 +99,10 @@ export class DB {
     return req(this.idb.transaction(store).objectStore(store).get(key)) as Promise<StoreMap[K] | undefined>;
   }
 
+  async keys(store: StoreName): Promise<string[]> {
+    return req(this.idb.transaction(store).objectStore(store).getAllKeys()) as Promise<string[]>;
+  }
+
   async byIndex<K extends StoreName>(store: K, index: string, value: IDBValidKey | IDBKeyRange): Promise<StoreMap[K][]> {
     return req(this.idb.transaction(store).objectStore(store).index(index).getAll(value)) as Promise<StoreMap[K][]>;
   }
@@ -113,9 +129,9 @@ export class DB {
 
   /** Delete an account and everything that belongs to it, atomically. */
   async deleteAccount(id: string): Promise<void> {
-    const t = this.idb.transaction(['accounts', 'transactions', 'importBatches', 'incomes'], 'readwrite');
+    const t = this.idb.transaction(['accounts', 'transactions', 'importBatches', 'incomes', 'statementFiles'], 'readwrite');
     t.objectStore('accounts').delete(id);
-    for (const s of ['transactions', 'importBatches'] as const) {
+    for (const s of ['transactions', 'importBatches', 'statementFiles'] as const) {
       const idx = t.objectStore(s).index('accountId');
       const cur = idx.openKeyCursor(IDBKeyRange.only(id));
       cur.onsuccess = () => { const c = cur.result; if (c) { t.objectStore(s).delete(c.primaryKey); c.continue(); } };
@@ -149,7 +165,10 @@ export class DB {
 
   async exportAll(): Promise<BackupFile> {
     const t = this.idb.transaction(STORE_NAMES);
-    const entries = await Promise.all(STORE_NAMES.map(async (n) => [n, await req(t.objectStore(n).getAll())] as const));
+    const entries = await Promise.all(STORE_NAMES.map(async (n) => {
+      const rows = await req(t.objectStore(n).getAll());
+      return [n, n === 'statementFiles' ? (rows as StatementFile[]).map(toBackup) : rows] as const;
+    }));
     return { app: 'financial-tool', schemaVersion: DB_VERSION, exportedAt: new Date().toISOString(), data: Object.fromEntries(entries) as BackupFile['data'] };
   }
 
@@ -160,7 +179,7 @@ export class DB {
     for (const n of STORE_NAMES) {
       const s = t.objectStore(n);
       s.clear();
-      for (const v of b.data[n] ?? []) s.put(v);
+      for (const v of b.data[n] ?? []) s.put(n === 'statementFiles' ? fromBackup(v as StatementFile) : v);
     }
     await done(t);
   }
@@ -186,6 +205,7 @@ export function validateBackup(b: unknown): asserts b is BackupFile {
     const key = n === 'settings' ? 'key' : 'id';
     for (const v of arr ?? []) {
       if (!v || typeof v !== 'object' || typeof (v as unknown as Record<string, unknown>)[key] !== 'string') throw new Error(t('Backup is damaged ({part}).', { part: n }));
+      if (n === 'statementFiles' && typeof (v as unknown as BackupStatementFile).data !== 'string' && !((v as StatementFile).data instanceof ArrayBuffer)) throw new Error(t('Backup is damaged ({part}).', { part: n }));
     }
   }
 }

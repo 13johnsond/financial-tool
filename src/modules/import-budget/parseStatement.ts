@@ -201,6 +201,14 @@ const FULL_DATE_ANYWHERE = new RegExp(
   'gi',
 );
 
+/** Every full date (with a year) in a line of text, in order. Used to read due dates and the like. */
+export function findDates(text: string, order: 'mdy' | 'dmy'): ISODate[] {
+  return (fold(text).match(FULL_DATE_ANYWHERE) ?? [])
+    .map((s) => parseLooseDate(s, order))
+    .filter((d): d is LooseDate => !!d && !!d.y)
+    .map((d) => iso(d.y!, d.m, d.d));
+}
+
 function findPeriod(lines: TextLine[], order: 'mdy' | 'dmy'): { start?: ISODate; end?: ISODate } {
   // Drop payment due dates: they come after the period and would be mistaken for its end.
   const head = lines.filter((l) => l.page === 1).map((l) =>
