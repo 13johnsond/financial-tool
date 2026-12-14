@@ -12,6 +12,7 @@ import { NeedsPasswordError, renderPdf } from './loadPdf';
 import { repoFromDb, type StatementsRepo } from './repo';
 import { groupStatements } from './statementHistory';
 import { switchedImport } from './budgetChecks';
+import { openTransactions } from './transactionsView';
 import './statements.css';
 
 export const statementsModule: FeatureModule = {
@@ -73,6 +74,7 @@ async function draw(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): P
             } }, t('Delete copy')));
         }
         if ((b.docType === 'bank' || b.docType === 'credit-card' || !b.docType) && b.transactionCount) {
+          actions.append(h('button', { type: 'button', onclick: () => openTransactions(ctx, { batchId: b.id }) }, t('Transactions')));
           actions.append(h('button', { type: 'button', class: 'st-link', onclick: async () => {
             if (!window.confirm(t('Switch money in and out for every transaction from this statement? Use this if purchases show as money in.'))) return;
             const switched = switchedImport(txs, b.id, new Date().toISOString());

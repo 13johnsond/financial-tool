@@ -48,3 +48,4 @@
 .st-kv.st-total{font-weight:700;border-bottom:0}
 .st-kv.st-sub{padding-left:12px;font-size:.92em;color:var(--muted)}
 .st-notice{border:1px solid var(--warn)}
+.st-filters{display:grid;gap:8px}.st-filters input,.st-filters select{width:100%}

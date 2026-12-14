@@ -4,7 +4,7 @@
  * 'more' modules are listed under More.
  */
 import type { FeatureModule } from '../lib/module';
-import { budgetModule, importModule, statementsModule } from './import-budget';
+import { budgetModule, importModule, statementsModule, transactionsModule } from './import-budget';
 import { calculatorModules } from './calculators';
 
-export const featureModules: FeatureModule[] = [budgetModule, importModule, statementsModule, ...calculatorModules];
+export const featureModules: FeatureModule[] = [budgetModule, transactionsModule, importModule, statementsModule, ...calculatorModules];

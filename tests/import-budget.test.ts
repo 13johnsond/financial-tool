@@ -595,3 +595,44 @@ describe('budget checks: card spending never goes missing', async () => {
     assert.equal(reversedCardImports([batch], [card], normal, cats).length, 0);
   });
 });
+
+describe('transactions history and data check', async () => {
+  const { filterTransactions, monthsWithTransactions, dataCheck, NO_CATEGORY } = await import('../src/modules/import-budget/transactionFilter.ts');
+  const { repeatedImports } = await import('../src/modules/import-budget/budgetChecks.ts');
+  const cats = DEFAULT_CATEGORIES.map((c) => ({ ...c, monthlyBudget: 0 }));
+  const tx = (id: string, date: string, amount: number, categoryId: string | undefined, description = id, accountId = 'card'): Transaction =>
+    ({ id, accountId, date, description, amount, categoryId, source: 'pdf', importBatchId: 'b1', createdAt: 'x', updatedAt: 'x' });
+  const txs = [tx('a', '2026-11-03', -5000, 'cat-dining', 'CHIPOTLE 123'), tx('b', '2026-12-01', -2000, 'cat-shopping', 'AMAZON'), tx('c', '2025-12-01', 900, undefined, 'Refund', 'chk')];
+
+  it('filters by text, account, month, year, category and direction, newest first', () => {
+    assert.deepEqual(filterTransactions(txs, {}, cats).map((x) => x.id), ['b', 'a', 'c']);
+    assert.deepEqual(filterTransactions(txs, { text: 'chipotle' }, cats).map((x) => x.id), ['a']);
+    assert.deepEqual(filterTransactions(txs, { accountId: 'chk' }, cats).map((x) => x.id), ['c']);
+    assert.deepEqual(filterTransactions(txs, { period: '2026' }, cats).map((x) => x.id), ['b', 'a']);
+    assert.deepEqual(filterTransactions(txs, { period: '2026-11' }, cats).map((x) => x.id), ['a']);
+    assert.deepEqual(filterTransactions(txs, { categoryId: NO_CATEGORY }, cats).map((x) => x.id), ['c']);
+    assert.deepEqual(filterTransactions(txs, { direction: 'in' }, cats).map((x) => x.id), ['c']);
+    assert.deepEqual(monthsWithTransactions(txs), ['2026-12', '2026-11', '2025-12']);
+  });
+
+  it('data check has counts only: no descriptions, amounts, names or account numbers', () => {
+    const accounts = [{ id: 'card', name: 'Dylan Chase card', last4: '9876', type: 'credit_card', currency: 'USD', balance: 123456, balanceAsOf: 'x', createdAt: 'x', updatedAt: 'x' } as Account];
+    const text = dataCheck({ accounts, transactions: txs, batches: [], categories: cats, baseCurrency: 'USD', today: '2026-12-14', deletedTransactions: 3 });
+    for (const secret of ['CHIPOTLE', 'AMAZON', 'Refund', 'Dylan', '9876', '50.00', '5000', '1234.56', '123456']) assert.ok(!text.includes(secret), secret);
+    assert.match(text, /A1: credit_card, USD, 2 transactions/);
+    assert.match(text, /Transactions with no account: 1/);
+    assert.match(text, /A1 2026-11: out 1 \(variable 1\) · in 0/);
+    assert.match(text, /deleted on this device \(ever\): 3/);
+  });
+
+  it('finds the same statement imported twice into one account', () => {
+    const card = { id: 'card', name: 'Card', type: 'credit_card', currency: 'USD' } as Account;
+    const b = (id: string, start: string, end: string, at: string, accountId = 'card') =>
+      ({ id, accountId, fileName: '', importedAt: at, periodStart: start, periodEnd: end, transactionCount: 5, docType: 'credit-card' }) as ImportBatch;
+    const r = repeatedImports([b('new', '2026-11-15', '2026-12-14', '2026-12-14T12:00'), b('old', '2026-11-15', '2026-12-14', '2026-12-14T09:00'), b('prev', '2026-10-15', '2026-11-14', '2026-12-01')], [card]);
+    assert.deepEqual(r.map((x) => [x.older.id, x.newer.id]), [['old', 'new']]);
+    // Back-to-back statements and other accounts are not repeats.
+    assert.equal(repeatedImports([b('x', '2026-10-15', '2026-11-14', '1'), b('y', '2026-11-15', '2026-12-14', '2')], [card]).length, 0);
+    assert.equal(repeatedImports([b('x', '2026-11-15', '2026-12-14', '1'), b('y', '2026-11-15', '2026-12-14', '2', 'other')], [card]).length, 0);
+  });
+});
