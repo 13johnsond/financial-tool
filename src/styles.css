@@ -139,3 +139,4 @@ ol { padding-left: 20px; margin: 8px 0; }
 .help-topic > :last-child:not(summary) { margin-bottom: 16px; }
 .help-topic ol, .help-topic ul { padding-left: 20px; margin-top: 0; }
 .help-topic li { margin: 0 0 8px; line-height: 1.45; }
+.sync-done { border-color: color-mix(in srgb, var(--pos) 45%, var(--line)); }
