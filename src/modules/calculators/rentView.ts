@@ -1,6 +1,6 @@
 import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput } from '../../lib/dom';
-import { normalizeDecimal, PERIODS_PER_YEAR } from '../../lib/money';
+import { monthlyTakeHome, normalizeDecimal, PERIODS_PER_YEAR } from '../../lib/money';
 import { locale, t, tn } from '../../lib/i18n';
 import { leaseCost, rentAffordability, rentAfterIncreases, splitRent, type SplitMethod } from './engine';
 import { rentRuleText } from './engineText';
@@ -21,7 +21,7 @@ export const rentView: FeatureModule = {
 
     // ---- Affordability ----
     const gross = moneyInput('gross', moneyValue(yearly('gross')));
-    const net = moneyInput('net', moneyValue(Math.round(yearly('net') / 12)));
+    const net = moneyInput('net', moneyValue(incomes.reduce((s, i) => s + monthlyTakeHome(i), 0)));
     const debt = moneyInput('debt', moneyValue(minPayments));
     const extras = moneyInput('extras');
     const affordOut = h('div', {});

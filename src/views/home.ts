@@ -1,7 +1,7 @@
 import type { FeatureModule } from '../lib/module';
 import { field, fill, h, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
-import { computeTotals, monthlyIncome } from '../lib/money';
+import { computeTotals, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { t, tn } from '../lib/i18n';
 import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
@@ -15,7 +15,7 @@ export const homeView: FeatureModule = {
     const [settings, accounts, incomes] = await Promise.all([ctx.db.settings(), ctx.db.all('accounts'), ctx.db.all('incomes')]);
     const cur = settings.baseCurrency;
     const tot = computeTotals(accounts, cur);
-    const monthlyNet = incomes.filter((i) => i.currency === cur && i.basis === 'net').reduce((s, i) => s + monthlyIncome(i), 0);
+    const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
     const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
     const [remOn, firstUse, lastBackup, snoozed] = await Promise.all([

@@ -3,6 +3,8 @@ import { compactMoney, lineChart } from '../../lib/charts';
 import { fill, h, field, moneyInput } from '../../lib/dom';
 import { planMultipleCards, type CardInput, type MultiPlanResult, type PromoRate, type Strategy } from './engine';
 import { t } from '../../lib/i18n';
+import type { MinimumPaymentRule } from '../../lib/types';
+import { describeMinimumRule, ruleFor } from '../../lib/minimumRule';
 import { engineText } from './engineText';
 import { duration, intInput, live, monthLabel, moneyValue, note, percentInput, readInt, readMoney, readPercent, segmented, stat, table } from './ui';
 
@@ -34,7 +36,7 @@ export function budgetForMonths(cards: CardInput[], months: number): number | nu
   return Math.ceil(hi / 100) * 100;
 }
 
-interface Row { id: string; name: HTMLInputElement; balance: HTMLInputElement; apr: HTMLInputElement; promoApr: HTMLInputElement; promoMonths: HTMLInputElement; el: HTMLElement }
+interface Row { id: string; rule: MinimumPaymentRule; fromAccount: boolean; name: HTMLInputElement; balance: HTMLInputElement; apr: HTMLInputElement; promoApr: HTMLInputElement; promoMonths: HTMLInputElement; el: HTMLElement }
 
 export const payoffView: FeatureModule = {
   id: 'card-payoff',
@@ -49,9 +51,9 @@ export const payoffView: FeatureModule = {
 
     const rows: Row[] = [];
     const list = h('div', {});
-    const addRow = (id: string, name: string, balance?: number, apr?: number) => {
+    const addRow = (id: string, name: string, balance?: number, apr?: number, rule?: MinimumPaymentRule) => {
       const r: Row = {
-        id,
+        id, rule: rule ?? ruleFor(undefined), fromAccount: !!rule,
         name: h('input', { name: `name-${id}`, value: name, placeholder: t('Card name'), autocomplete: 'off' }),
         balance: moneyInput(`bal-${id}`, moneyValue(balance)),
         apr: percentInput(`apr-${id}`, apr, '24.99'),
@@ -64,13 +66,15 @@ export const payoffView: FeatureModule = {
         field(t('Card'), r.name), field(t('Balance'), r.balance), field(t('APR %'), r.apr), remove),
         h('details', { class: 'calc-promo' }, h('summary', {}, t('Has a 0% or intro rate?')),
           h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' },
-            field(t('Intro APR %'), r.promoApr), field(t('Months left at that rate'), r.promoMonths))));
+            field(t('Intro APR %'), r.promoApr), field(t('Months left at that rate'), r.promoMonths))),
+        h('small', { class: 'hint' }, t('Minimum: {rule}', { rule: describeMinimumRule(r.rule, (c) => ctx.money(c, cur)) }),
+          r.fromAccount ? ` · ${t('change it on the card in Accounts')}` : ` · ${t('a common rule; your card may differ')}`));
       rows.push(r);
       list.append(r.el);
     };
     const savedPromos = currentPromos(saved);
     for (const a of accounts) {
-      addRow(a.id, a.name, a.balance, a.apr);
+      addRow(a.id, a.name, a.balance, a.apr, ruleFor(a));
       const p = savedPromos[a.id], r = rows[rows.length - 1]!;
       if (p) { r.promoApr.value = String(p.apr); r.promoMonths.value = String(p.months); r.el.querySelector('details')!.open = true; }
     }
@@ -122,7 +126,7 @@ export const payoffView: FeatureModule = {
         if (a === null || a > 100) return r.name.value ? t('Enter the APR for {card}, e.g. 24.99', { card: r.name.value }) : t('Enter the APR for each card, e.g. 24.99');
         const pa = readPercent(r.promoApr, 0), pm = readInt(r.promoMonths, 0, 60, 0);
         if (pa === null || pa > 100 || pm === null) return t('Check the intro rate for {card}.', { card: r.name.value || t('Card') });
-        cards.push({ id: r.id, name: r.name.value.trim() || t('Card'), balance: b, apr: a, promo: pm > 0 ? { apr: pa, months: pm } : undefined });
+        cards.push({ id: r.id, name: r.name.value.trim() || t('Card'), balance: b, apr: a, promo: pm > 0 ? { apr: pa, months: pm } : undefined, minimumRule: r.rule });
       }
       return cards.length ? cards : t('Add at least one card balance and APR.');
     };
@@ -183,7 +187,7 @@ export const payoffView: FeatureModule = {
           })),
         minOnly.paidOff && plan.paidOff && minOnly.totalInterest > plan.totalInterest
           ? note(t('Your plan saves {amount} in interest compared with paying only the minimums.', { amount: ctx.money(minOnly.totalInterest - plan.totalInterest, cur) })) : null,
-        h('small', { class: 'hint' }, t('Minimums are estimated as 1% of the balance plus interest, at least $35. Your statement may differ.'))));
+        h('small', { class: 'hint' }, t('Minimums follow each card’s rule, shown under the card above. Set the rule for your cards in Accounts.'))));
 
       if (plan.paidOff) {
         // Balance left over time: your plan vs. minimums only, over the months your plan takes.

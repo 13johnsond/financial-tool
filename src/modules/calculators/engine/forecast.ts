@@ -22,6 +22,8 @@ export interface RecurringItem {
 
 export interface IncomeItem extends RecurringItem {
   basis: "gross" | "net";
+  /** Gross items only: percent taken for tax on this income. Falls back to `grossIncomeTaxPercent`. */
+  taxPercent?: number;
 }
 
 export type ForecastAccountType = "checking" | "savings" | "investment" | "retirement" | "credit_card" | "loan" | "cash";
@@ -143,7 +145,8 @@ export function forecast(input: ForecastInput): ForecastResult {
   const first = parseDate(`${input.startMonth}-01`);
   const taxPct = input.grossIncomeTaxPercent ?? DEFAULT_GROSS_TAX_PERCENT;
   const keep = 1 - percentToDecimal("grossIncomeTaxPercent", taxPct);
-  if (input.incomes.some((i) => i.basis === "gross") && input.grossIncomeTaxPercent === undefined) {
+  const keepFor = (inc: IncomeItem) => inc.taxPercent === undefined ? keep : 1 - percentToDecimal("taxPercent", inc.taxPercent);
+  if (input.incomes.some((i) => i.basis === "gross" && i.taxPercent === undefined) && input.grossIncomeTaxPercent === undefined) {
     warnings.push(`Gross income is reduced by an assumed ${DEFAULT_GROSS_TAX_PERCENT}% for taxes. Enter take-home pay or your own rate for a better estimate.`);
   }
   const variable = input.monthlyVariableSpending ?? 0;
@@ -192,7 +195,7 @@ export function forecast(input: ForecastInput): ForecastResult {
     let income = 0;
     for (const inc of input.incomes) {
       const n = occurrences(inc, from, to, first).length;
-      income += n * (inc.basis === "gross" ? roundCents(inc.amount * keep) : inc.amount);
+      income += n * (inc.basis === "gross" ? roundCents(inc.amount * keepFor(inc)) : inc.amount);
     }
     let expenses = variable;
     for (const e of input.expenses) expenses += occurrences(e, from, to, first).length * e.amount;
