@@ -6,7 +6,9 @@ import type { Account, Category, ImportBatch } from '../../lib/types';
 import { decideBalanceUpdate, undoBalance, type BalanceDecision } from './accountBalance';
 import { parseStatement, type StatementRegion } from './parseStatement';
 import { buildImport, type ImportPreview } from './importStatement';
-import { readStatementFile, NeedsPasswordError } from './loadPdf';
+import { readStatementFile, readStatementImages, NeedsPasswordError, type ReadProgress, type ReadResult } from './loadPdf';
+import { flagUncertainRows } from './ocr/ocrLines';
+import { isImageFile, photoPicker } from './ocr/photoPicker';
 import { PdfHasNoTextError } from './extractText';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
 import { h } from '../../lib/dom';
@@ -34,7 +36,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   wrap.append(
     h('h2', {}, t('Import a statement')),
     h('p', { class: 'st-muted' },
-      t('Your PDF is read on this device only. Nothing is uploaded. Download the statement PDF from your bank\'s website or app (scans and photos cannot be read yet).')),
+      t('Your statement is read on this device only. Nothing is uploaded. A PDF downloaded from your bank\'s website or app works best. Scanned PDFs and photos of paper statements work too.')),
   );
   if (!accounts.length) {
     wrap.append(h('div', { class: 'st-card' }, h('p', {}, t('Add an account first, so we know where these transactions belong.')),
@@ -49,51 +51,88 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('option', { value: 'us' }, t('United States (11/25/2026, 1,234.56)')),
     h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
     h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
-  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': t('Statement PDF') });
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, 'aria-label': t('Statement PDF') });
   const status = h('p', { class: 'st-muted', role: 'status' });
-  file.addEventListener('change', async () => {
-    const files = [...(file.files ?? [])];
-    if (!files.length) return;
-    const account = accounts.find((a) => a.id === select.value)!;
-    for (const f of files) {
-      status.textContent = t('Reading {file}…', { file: f.name });
-      const region = formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
-      const preview = await readAndPreview(f, account, repo, status, region);
-      if (!preview) continue;
-      const saved = await renderReview(root, ctx, repo, account, preview, files.length > 1);
-      if (!saved) break;
+  const region = () => formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
+  const account = () => accounts.find((a) => a.id === select.value)!;
+  let busy = false;
+  /** Each PDF is one statement; pictures picked together are the pages of one statement. */
+  const importSources = async (sources: StatementSource[]) => {
+    if (busy || !sources.length) return;
+    busy = true;
+    try {
+      for (const src of sources) {
+        const preview = await readAndPreview(src, account(), repo, status, region());
+        if (!preview) continue;
+        const saved = await renderReview(root, ctx, repo, account(), preview, sources.length > 1);
+        if (!saved) break;
+      }
+    } finally {
+      busy = false;
     }
     await renderPicker(root, ctx, repo);
+  };
+  file.addEventListener('change', () => {
+    const files = [...(file.files ?? [])];
+    const pdfs = files.filter((f) => !isImageFile(f)).map((f): StatementSource => ({ kind: 'pdf', file: f }));
+    const pics = files.filter(isImageFile);
+    void importSources(pics.length ? [...pdfs, { kind: 'photos', files: pics }] : pdfs);
   });
-  wrap.append(h('div', { class: 'st-card' }, h('label', {}, `${t('Account')} `, select), h('p', {}), h('label', {}, `${t('Format')} `, formatSel), h('p', {}), file, status));
+  const photos = photoPicker((files) => importSources([{ kind: 'photos', files }]));
+  wrap.append(h('div', { class: 'st-card' }, h('label', {}, `${t('Account')} `, select), h('p', {}), h('label', {}, `${t('Format')} `, formatSel), h('p', {}),
+    h('h3', {}, t('PDF statements')), file, h('p', {}), photos, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
 }
 
-async function readAndPreview(f: File, account: Account, repo: StatementsRepo, status: HTMLElement, region?: StatementRegion): Promise<ImportPreview | null> {
+type StatementSource = { kind: 'pdf'; file: File } | { kind: 'photos'; files: File[] };
+
+function sourceName(src: StatementSource): string {
+  if (src.kind === 'pdf') return src.file.name;
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return tn(src.files.length, 'Photo of statement ({date})', 'Photos of statement, {n} pages ({date})', { date });
+}
+
+async function readAndPreview(src: StatementSource, account: Account, repo: StatementsRepo, status: HTMLElement, region?: StatementRegion): Promise<ImportPreview | null> {
+  const name = sourceName(src);
+  status.textContent = t('Reading {file}…', { file: name });
+  const onProgress: ReadProgress = ({ page, pages, fraction, stage }) => {
+    status.textContent = stage === 'loading-ocr'
+      ? t('Getting the scan reader ready… {percent}% (only slow the first time)', { percent: Math.round(fraction * 100) })
+      : t('Reading page {page} of {pages} with the scan reader… {percent}%', { page, pages, percent: Math.round(fraction * 100) });
+  };
   let password: string | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const lines = await readStatementFile(f, password);
-      const parsed = parseStatement(lines, { region });
+      const read: ReadResult = src.kind === 'pdf' ? await readStatementFile(src.file, password, onProgress) : await readStatementImages(src.files, onProgress);
+      const parsed = parseStatement(read.lines, { region });
+      if (read.ocrLines.length) {
+        flagUncertainRows(parsed.transactions, read.ocrLines);
+        parsed.warnings.unshift(t('This statement was read from a scan or photo. Check the dates and amounts against the paper, especially highlighted rows.'));
+      }
       if (parsed.currency && parsed.currency !== account.currency) {
         parsed.warnings.unshift(t('This statement looks like it is in {currency}, but the account “{account}” is set to {accountCurrency}. Check you picked the right account.', { currency: parsed.currency, account: account.name, accountCurrency: account.currency }));
       }
       const [existing, rules, categories] = await Promise.all([repo.transactions(), repo.rules(), ensureCategories(repo)]);
-      return buildImport({ parsed, accountId: account.id, fileName: f.name, existing, rules, categories, newId });
+      return buildImport({ parsed, accountId: account.id, fileName: name, existing, rules, categories, newId });
     } catch (e) {
       if (e instanceof NeedsPasswordError) {
         // window.prompt is plain but works everywhere, including iOS home-screen apps.
-        const p = window.prompt(e.wrong ? t('{file} is password protected (that password did not work). Enter its password:', { file: f.name }) : t('{file} is password protected. Enter its password:', { file: f.name }));
-        if (p === null) { status.textContent = t('Skipped {file}.', { file: f.name }); return null; }
+        const p = window.prompt(e.wrong ? t('{file} is password protected (that password did not work). Enter its password:', { file: name }) : t('{file} is password protected. Enter its password:', { file: name }));
+        if (p === null) { status.textContent = t('Skipped {file}.', { file: name }); return null; }
         password = p;
         continue;
       }
-      status.textContent = e instanceof PdfHasNoTextError ? t('This PDF has no readable text. It is probably a scan or photo. Download the statement from your bank website as a PDF instead of scanning it.') : t('Could not read {file}. Is it a PDF statement?', { file: f.name });
+      status.textContent = e instanceof PdfHasNoTextError
+        ? t('No text could be read from {file}. If it is a photo, try again in good light, with the whole page flat and in focus.', { file: name })
+        : src.kind === 'photos'
+          ? t('Could not read the photos. Try again in good light, with the whole page flat and in focus.')
+          : t('Could not read {file}. Is it a PDF statement?', { file: name });
       console.error(e);
       return null;
     }
   }
-  status.textContent = t('Skipped {file}: wrong password.', { file: f.name });
+  status.textContent = t('Skipped {file}: wrong password.', { file: name });
   return null;
 }
 

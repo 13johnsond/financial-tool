@@ -25,3 +25,10 @@
 @keyframes grow-x{from{transform:scaleX(0)}to{transform:none}}
 .st-card>.st-row>.st-amt{white-space:normal;min-width:0}
 .st-card>.st-row>span:first-child{min-width:0}
+.st-wrap-row{flex-wrap:wrap;justify-content:flex-start}
+.st-pages{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.st-page{position:relative;margin:0;width:72px}
+.st-page img{display:block;width:72px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.st-page figcaption{text-align:center;font-size:.8em;color:var(--muted)}
+.st-wrap .st-page-x{position:absolute;top:-8px;right:-8px;min-height:28px;width:28px;padding:0;border-radius:50%;line-height:1}
+.st-wrap .st-primary{background:var(--accent);color:var(--accent-text);border-color:transparent;box-shadow:var(--glow)}
