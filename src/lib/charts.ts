@@ -9,9 +9,9 @@
  */
 import './charts.css';
 import { h } from './dom';
-import { nearestIndex, niceTicks, type Part } from './chartMath';
+import { donutArcs, nearestIndex, niceTicks, OTHER_KEY, percentLabel, type Part } from './chartMath';
 
-export { compactMoney, topParts, type Part } from './chartMath';
+export { compactMoney, OTHER_KEY, topParts, type Part } from './chartMath';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -195,7 +195,7 @@ export function segmentedBar(parts: Part[], format: (v: number) => string, label
   const bar = h('div', { class: 'seg-bar', role: 'img', 'aria-label': label });
   const legend = h('ul', { class: 'seg-legend' });
   parts.forEach((p, i) => {
-    const cls = p.key === '__other' ? 'series-other' : `series-${i + 1}`;
+    const cls = p.key === OTHER_KEY ? 'series-other' : `series-${i + 1}`;
     const pct = total > 0 ? (p.value / total) * 100 : 0;
     const seg = h('i', { class: cls });
     seg.style.flexGrow = String(p.value);
@@ -284,4 +284,106 @@ export function monthColumns(cols: MonthColumn[], format: (v: number) => string,
     h('div', { class: 'chart-legend' }, h('span', {}, h('i', { class: 'key-box series-1' }), labels.fixed),
       h('span', {}, h('i', { class: 'key-box series-2' }), labels.variable), h('span', {}, h('i', { class: 'key-tick income' }), labels.income)),
     area, detail);
+}
+
+// ---------- Donut (spending by category) ----------
+
+export interface DonutOptions {
+  /** Already sorted biggest first, at most 6 named parts plus the folded one (see topParts). */
+  parts: Part[];
+  format: (v: number) => string;
+  /** What the chart shows, for screen readers. */
+  label: string;
+  /** Shown in the middle when nothing is picked, e.g. "Spent". */
+  centerLabel: string;
+  /** Extra line under a picked part, e.g. "Average $120 a month". */
+  detail?: (p: Part) => string | null;
+  /** Lead-in for the list of small categories folded into one slice, e.g. "Includes". */
+  includesLabel: string;
+}
+
+/**
+ * Donut chart with a legend that lists every part's amount and share. Tap a slice or a legend row
+ * to pick it: the middle then shows its amount and share, and a line below says what it holds.
+ * Tap it again to go back to the total. Colors go by position, like the segmented bar.
+ */
+export function donutChart(o: DonutOptions): HTMLElement {
+  const total = o.parts.reduce((sum, p) => sum + p.value, 0);
+  const size = 220, r = 84, stroke = 30;
+  const cx = size / 2, cy = size / 2;
+  const svg = s('svg', { class: 'donut-svg', viewBox: `0 0 ${size} ${size}`, role: 'img', 'aria-label': o.label });
+  const cls = (p: Part, i: number) => (p.key === OTHER_KEY ? 'series-other' : `series-${i + 1}`);
+  const arcs = donutArcs(o.parts.map((p) => p.value));
+  const point = (a: number, rad = r) => `${(cx + rad * Math.sin(a)).toFixed(2)},${(cy - rad * Math.cos(a)).toFixed(2)}`;
+  if (!o.parts.length) svg.append(s('circle', { cx, cy, r, class: 'donut-track' }));
+  const segs: SVGElement[] = [];
+  o.parts.forEach((p, i) => {
+    const { start, end } = arcs[i]!;
+    let seg: SVGElement;
+    if (end - start >= Math.PI * 2 - 1e-6) {
+      seg = s('circle', { cx, cy, r, pathLength: 1 });
+    } else {
+      const large = end - start > Math.PI ? 1 : 0;
+      seg = s('path', { d: `M${point(start)}A${r},${r} 0 ${large} 1 ${point(end)}`, pathLength: 1 });
+    }
+    seg.setAttribute('class', `donut-seg ${cls(p, i)}`);
+    seg.style.setProperty('--d', `${i * 70}ms`);
+    seg.addEventListener('click', () => pick(i));
+    segs.push(seg);
+    svg.append(seg);
+  });
+  const centerName = h('span', { class: 'donut-name' }, o.centerLabel);
+  const centerValue = h('strong', { class: 'donut-value' }, o.format(total));
+  const centerPct = h('span', { class: 'donut-pct' });
+  const center = h('div', { class: 'donut-center', 'aria-hidden': 'true' }, centerName, centerValue, centerPct);
+  const ring = h('div', { class: 'donut-ring' }, svg, center);
+  ring.style.setProperty('--ring', `${(stroke / size) * 100}%`);
+  const readout = h('p', { class: 'donut-readout', 'aria-live': 'polite' });
+  readout.hidden = true;
+
+  const legend = h('ul', { class: 'seg-legend donut-legend' });
+  const rows: HTMLButtonElement[] = [];
+  o.parts.forEach((p, i) => {
+    const pct = percentLabel(p.value, total);
+    const btn = h('button', { type: 'button', class: 'donut-row', 'aria-pressed': 'false' },
+      h('i', { class: `key-box ${cls(p, i)}` }), h('span', { class: 'seg-name' }, p.label),
+      h('span', { class: 'seg-pct' }, `${pct}%`), h('strong', { class: 'seg-amt' }, o.format(p.value)));
+    btn.addEventListener('click', () => pick(i));
+    rows.push(btn);
+    legend.append(h('li', {}, btn));
+  });
+
+  // Long amounts ("30.252,11 US$") get a smaller size so they fit inside the ring on one line.
+  const setCenterValue = (text: string) => {
+    centerValue.textContent = text;
+    centerValue.classList.toggle('long', text.length > 10);
+    centerValue.classList.toggle('longer', text.length > 13);
+  };
+  setCenterValue(o.format(total));
+  let active = -1;
+  const pick = (i: number) => {
+    active = active === i ? -1 : i;
+    segs.forEach((g, k) => g.classList.toggle('on', k === active));
+    svg.classList.toggle('picked', active >= 0);
+    rows.forEach((b, k) => b.setAttribute('aria-pressed', String(k === active)));
+    if (active < 0) {
+      centerName.textContent = o.centerLabel;
+      setCenterValue(o.format(total));
+      centerPct.textContent = '';
+      readout.hidden = true;
+      return;
+    }
+    const p = o.parts[active]!;
+    centerName.textContent = p.label;
+    setCenterValue(o.format(p.value));
+    centerPct.textContent = `${percentLabel(p.value, total)}%`;
+    const lines: string[] = [];
+    const extra = o.detail?.(p);
+    if (extra) lines.push(extra);
+    if (p.members?.length) lines.push(`${o.includesLabel}: ${p.members.map((m) => `${m.label} ${o.format(m.value)}`).join(', ')}`);
+    readout.replaceChildren(h('strong', {}, p.label), ...lines.map((l) => h('span', {}, l)));
+    readout.hidden = false;
+  };
+
+  return h('figure', { class: 'chart donut' }, ring, readout, legend);
 }
