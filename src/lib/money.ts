@@ -83,6 +83,16 @@ export function monthlyIncome(i: Pick<IncomeSource, 'amount' | 'frequency'>): Ce
   return Math.round((i.amount * PERIODS_PER_YEAR[i.frequency]) / 12);
 }
 
+/** GUESS used when a before-tax income has no tax rate of its own. */
+export const DEFAULT_TAX_PERCENT = 25;
+
+/** Monthly take-home pay: net incomes as entered, gross incomes minus their estimated tax. */
+export function monthlyTakeHome(i: Pick<IncomeSource, 'amount' | 'frequency' | 'basis' | 'taxPercent'>): Cents {
+  if (i.basis === 'net') return monthlyIncome(i);
+  const keep = 1 - (i.taxPercent ?? DEFAULT_TAX_PERCENT) / 100;
+  return Math.round((i.amount * PERIODS_PER_YEAR[i.frequency] * keep) / 12);
+}
+
 export const LIABILITY_TYPES: AccountType[] = ['credit_card', 'loan'];
 export function isLiability(t: AccountType): boolean {
   return LIABILITY_TYPES.includes(t);

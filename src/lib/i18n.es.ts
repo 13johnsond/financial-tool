@@ -133,7 +133,13 @@ export const ES: Record<string, string> = {
   'Amount each time': 'Cantidad cada vez',
   'How often': 'Frecuencia',
   'Amount is': 'La cantidad es',
-  'Take-home pay gives the most accurate budget.': 'El sueldo neto da el presupuesto más preciso.',
+  'Take-home pay (what lands in your bank) is easiest and most accurate. No tax math needed.':
+    'El sueldo neto (lo que llega a tu banco) es lo más fácil y preciso. No hace falta calcular impuestos.',
+  'Estimated tax on this income %': 'Impuestos estimados sobre este ingreso %',
+  'Only for before-tax pay. A rough guess of income tax and social security, so the app can estimate take-home pay. Check a payslip for your real number.':
+    'Solo para sueldo bruto. Una estimación aproximada de impuestos y seguridad social para calcular tu sueldo neto. Revisa una nómina o recibo de pago para ver tu cifra real.',
+  'Enter the tax as a percent from 0 to 99, e.g. 25': 'Escribe los impuestos como un porcentaje de 0 a 99, por ejemplo 25',
+  'includes about {amount} estimated from before-tax pay': 'incluye unos {amount} estimados a partir del sueldo bruto',
   'Paid into': 'Se deposita en',
   'Starts': 'Empieza',
   'Ends': 'Termina',
@@ -148,7 +154,7 @@ export const ES: Record<string, string> = {
   '{amount} a year': '{amount} al año',
   'Monthly before tax': 'Mensual antes de impuestos',
   'take-home': 'neto',
-  'before tax': 'bruto',
+  'before tax, {pct}% est. tax': 'bruto, {pct}% de impuestos est.',
   '{n} income in another currency is not included.': '{n} ingreso en otra moneda no está incluido.',
   '{n} incomes in other currencies are not included.': '{n} ingresos en otras monedas no están incluidos.',
 
@@ -237,8 +243,8 @@ export const ES: Record<string, string> = {
   'Monthly everyday spending': 'Gastos del día a día al mes',
   'Groceries, eating out, fun': 'Supermercado, comer fuera, ocio',
   'Filled in from your budget. Change them to try “what if”.': 'Tomado de tu presupuesto. Cámbialo para probar “¿y si…?”.',
-  'Tax taken from before-tax income %': 'Impuestos sobre el ingreso bruto %',
-  'A guess. Entering take-home pay on the Income tab is more accurate.': 'Es una estimación. Escribir tu sueldo neto en Ingresos es más preciso.',
+  'Before-tax pay uses the estimated tax you set on each income in the Income tab.':
+    'El sueldo bruto usa los impuestos estimados que pusiste en cada ingreso, en la pestaña Ingresos.',
   'Save each month into': 'Ahorrar cada mes en',
   'Check the amounts above.': 'Revisa las cantidades de arriba.',
   'Net worth by {month}': 'Patrimonio neto en {month}',
@@ -308,8 +314,29 @@ export const ES: Record<string, string> = {
   '{amount} interest': '{amount} de intereses',
   'never paid off': 'nunca se liquida',
   'Your plan saves {amount} in interest compared with paying only the minimums.': 'Tu plan ahorra {amount} en intereses comparado con pagar solo los mínimos.',
-  'Minimums are estimated as 1% of the balance plus interest, at least $35. Your statement may differ.':
-    'Los mínimos se estiman como el 1% del saldo más intereses, con un mínimo de 35 en tu moneda. Tu estado de cuenta puede ser distinto.',
+  'Minimums follow each card’s rule, shown under the card above. Set the rule for your cards in Accounts.':
+    'Los pagos mínimos siguen la regla de cada tarjeta, que aparece debajo de ella. Configura la regla de tus tarjetas en Cuentas.',
+  'Minimum: {rule}': 'Mínimo: {rule}',
+  'change it on the card in Accounts': 'cámbialo en la tarjeta, en Cuentas',
+  'a common rule; your card may differ': 'una regla común; tu tarjeta puede ser distinta',
+  '{pct}% of the balance + interest': '{pct}% del saldo + intereses',
+  '{pct}% of the balance': '{pct}% del saldo',
+  '{rule}, at least {floor}': '{rule}, como mínimo {floor}',
+  'How this card figures its minimum payment': 'Cómo calcula esta tarjeta el pago mínimo',
+  'Every card agreement has its own rule. Look for “minimum payment” in your card agreement or on a statement. Common rules: 1% of the balance plus interest, or 2% to 3% of the balance, with a floor of $25 to $40.':
+    'Cada contrato de tarjeta tiene su propia regla. Busca “pago mínimo” en el contrato o en un estado de cuenta. Reglas comunes: el 1% del saldo más intereses, o del 2% al 3% del saldo, con un mínimo de 25 a 40 dólares.',
+  'Percent of balance %': 'Porcentaje del saldo %',
+  'For each credit card, open “How this card figures its minimum payment” and match it to your card agreement. Payoff plans and forecasts use it.':
+    'En cada tarjeta de crédito, abre “Cómo calcula esta tarjeta el pago mínimo” y ajústalo a tu contrato. Los planes de pago y las previsiones lo usan.',
+  'If you only know your pay before tax, choose “Before tax” and enter a rough tax percent. The app uses it to estimate take-home pay.':
+    'Si solo conoces tu sueldo bruto, elige “Bruto” y escribe un porcentaje aproximado de impuestos. La app lo usa para estimar tu sueldo neto.',
+  'At least (floor)': 'Como mínimo',
+  'Add the month’s interest on top': 'Sumar los intereses del mes',
+  'This month’s amount from your statement (optional).': 'El importe de este mes, según tu estado de cuenta (opcional).',
+  'Enter a percent above 0, e.g. 1': 'Escribe un porcentaje mayor que 0, por ejemplo 1',
+  '{rule}. With this balance, next month’s minimum is about {amount}.': '{rule}. Con este saldo, el pago mínimo del mes que viene será de unos {amount}.',
+  'Check the minimum payment rule: the percent must be above 0 and the floor 0 or more.':
+    'Revisa la regla del pago mínimo: el porcentaje debe ser mayor que 0 y el mínimo, 0 o más.',
   'Payoff order': 'Orden de pago',
   'Paid': 'Pagado',
   'Left': 'Restante',

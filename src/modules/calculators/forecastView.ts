@@ -4,9 +4,10 @@ import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { forecast, planMultipleCards, type CardInput, type ForecastAccountType, type MultiPlanResult } from './engine';
 import { PAYOFF_PLAN_KEY, currentPromos, type SavedPayoffPlan } from './payoffView';
 import { t } from '../../lib/i18n';
+import { DEFAULT_TAX_PERCENT } from '../../lib/money';
 import { engineText } from './engineText';
 import { emptyGoals, goalForm, goalRow, goalStatus, loadGoals } from './goals';
-import { duration, live, monthLabel, moneyValue, note, percentInput, readMoney, readPercent, segmented, stat, table } from './ui';
+import { duration, live, monthLabel, moneyValue, note, readMoney, segmented, stat, table } from './ui';
 
 export const forecastView: FeatureModule = {
   id: 'forecast',
@@ -30,7 +31,6 @@ export const forecastView: FeatureModule = {
     const horizon = segmented('horizon', [['12', t('1 year')], ['24', t('2 years')], ['60', t('5 years')]], '12');
     const bills = moneyInput('bills', moneyValue(budgetSum('fixed')));
     const spending = moneyInput('spending', moneyValue(budgetSum('variable')));
-    const tax = percentInput('tax', 25);
     const growthAccts = accounts.filter((a) => a.type === 'savings' || a.type === 'investment' || a.type === 'retirement');
     const saveTo = select('saveTo', [['', t('Not saving monthly')], ...growthAccts.map((a) => [a.id, a.name] as [string, string])], growthAccts[0]?.id ?? '');
     const saveAmt = moneyInput('saveAmt');
@@ -44,7 +44,7 @@ export const forecastView: FeatureModule = {
         field(t('Monthly bills'), bills, t('Rent, phone, insurance, loan payments')),
         field(t('Monthly everyday spending'), spending, t('Groceries, eating out, fun'))),
       categories.length ? h('small', { class: 'hint' }, t('Filled in from your budget. Change them to try “what if”.')) : null,
-      hasGross ? field(t('Tax taken from before-tax income %'), tax, t('A guess. Entering take-home pay on the Income tab is more accurate.')) : null,
+      hasGross ? h('small', { class: 'hint' }, t('Before-tax pay uses the estimated tax you set on each income in the Income tab.')) : null,
       growthAccts.length ? h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field(t('Save each month into'), saveTo), field(t('Amount'), saveAmt)) : null,
       goals.length ? h('label', { class: 'switch' }, includeGoals, h('span', {}, t('Count goal savings in the forecast')),
         h('small', { class: 'hint' }, t('Goals linked to an account get their monthly amount until the goal date.'))) : null,
@@ -52,8 +52,8 @@ export const forecastView: FeatureModule = {
 
     const compute = () => {
       const months = Number(horizon.value);
-      const b = readMoney(bills), s = readMoney(spending), taxPct = readPercent(tax, 25), sv = readMoney(saveAmt);
-      if (b === null || s === null || taxPct === null || taxPct > 100 || sv === null || b < 0 || s < 0 || sv < 0) {
+      const b = readMoney(bills), s = readMoney(spending), sv = readMoney(saveAmt);
+      if (b === null || s === null || sv === null || b < 0 || s < 0 || sv < 0) {
         fill(out, h('section', { class: 'card' }, h('p', { class: 'muted' }, t('Check the amounts above.')))); return;
       }
       const now = new Date();
@@ -61,7 +61,7 @@ export const forecastView: FeatureModule = {
       const startMonth = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`;
 
       const cards: CardInput[] = accounts.filter((a) => a.type === 'credit_card' && a.balance > 0)
-        .map((a) => ({ id: a.id, name: a.name, balance: a.balance, apr: Math.min(100, Math.max(0, a.apr ?? 0)), promo: promos[a.id] }));
+        .map((a) => ({ id: a.id, name: a.name, balance: a.balance, apr: Math.min(100, Math.max(0, a.apr ?? 0)), promo: promos[a.id], minimumRule: a.minimumRule }));
       let debtPlan: MultiPlanResult | undefined;
       if (cards.length) debtPlan = planMultipleCards(cards, plan?.monthlyBudget ?? 0, plan?.strategy ?? 'avalanche');
 
@@ -72,10 +72,9 @@ export const forecastView: FeatureModule = {
       const input = {
         startMonth, months,
         accounts: accounts.map((a) => ({ id: a.id, type: a.type as ForecastAccountType, balance: a.balance, apr: a.apr })),
-        incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, startDate: i.startDate, endDate: i.endDate })),
+        incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, taxPercent: i.basis === 'gross' ? i.taxPercent ?? DEFAULT_TAX_PERCENT : undefined, startDate: i.startDate, endDate: i.endDate })),
         expenses: b ? [{ name: 'Bills', amount: b, frequency: 'monthly', startDate: `${startMonth}-01` }] : [],
         monthlyVariableSpending: s,
-        grossIncomeTaxPercent: hasGross ? taxPct : undefined,
         contributions: saveTo.value && sv ? [{ accountId: saveTo.value, monthly: sv }] : [],
         debtPlan,
       } satisfies Parameters<typeof forecast>[0];
@@ -90,7 +89,7 @@ export const forecastView: FeatureModule = {
       const debtFree = debtPlan?.paidOff ? debtPlan.months : null;
       const avgNet = Math.round(rows.reduce((sum, r) => sum + r.netCashFlow, 0) / rows.length);
 
-      const warnings = f.warnings.filter((w) => !w.startsWith('Gross income'));
+      const warnings = f.warnings;
       fill(out,
         h('section', { class: 'card' },
           h('div', { class: 'stats' },
