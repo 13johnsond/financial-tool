@@ -15,7 +15,7 @@ export interface TransferInput {
   currentApr: number;
   /** Transfer fee percent, commonly 3-5. */
   feePercent: number;
-  /** Smallest fee in cents. GUESS default $5, a common US minimum. */
+  /** Smallest fee in cents, from the offer's terms. Default 0 (no minimum). */
   minimumFee?: Cents;
   /** Intro APR on the new card, usually 0. */
   promoApr?: number;
@@ -44,7 +44,7 @@ export interface TransferResult {
 }
 
 export function balanceTransfer(input: TransferInput): TransferResult {
-  const { balance, currentApr, feePercent, minimumFee = 500, promoApr = 0, promoMonths, goToApr, monthlyPayment, interestModel } = input;
+  const { balance, currentApr, feePercent, minimumFee = 0, promoApr = 0, promoMonths, goToApr, monthlyPayment, interestModel } = input;
   assertCents("balance", balance);
   assertCents("monthlyPayment", monthlyPayment);
   assertCents("minimumFee", minimumFee);

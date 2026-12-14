@@ -22,6 +22,7 @@ export const transferView: FeatureModule = {
     const balance = moneyInput('balance', moneyValue(first?.balance));
     const apr = percentInput('apr', first?.apr, '24.99');
     const fee = percentInput('fee', 3);
+    const minFee = moneyInput('minFee', '', '0.00');
     const promoApr = percentInput('promoApr', 0);
     const promoMonths = intInput('promoMonths', 18);
     const goTo = percentInput('goTo', first?.apr, '24.99');
@@ -39,20 +40,21 @@ export const transferView: FeatureModule = {
         h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field(t('Balance to move'), balance), field(t('APR %'), apr))),
       h('section', { class: 'card form' }, h('h2', {}, t('The transfer offer')),
         h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' },
-          field(t('Transfer fee %'), fee, t('Usually 3% to 5%')), field(t('Intro APR %'), promoApr)),
+          field(t('Transfer fee %'), fee, t('Usually 3% to 5%')), field(t('Smallest fee'), minFee, t('Optional. Some offers charge at least $5 or $10.'))),
+        field(t('Intro APR %'), promoApr),
         h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' },
           field(t('Intro months'), promoMonths), field(t('APR after the intro'), goTo))),
       h('section', { class: 'card form' }, field(t('What you will pay each month'), pay, t('The same amount is used for both choices.'))),
     );
 
     const compute = () => {
-      const b = readMoney(balance, null), a = readPercent(apr, null), f = readPercent(fee, 0), pa = readPercent(promoApr, 0);
+      const b = readMoney(balance, null), a = readPercent(apr, null), f = readPercent(fee, 0), mf = readMoney(minFee), pa = readPercent(promoApr, 0);
       const pm = readInt(promoMonths, 1, 60), g = readPercent(goTo, null), p = readMoney(pay, null);
-      if (b === null || b <= 0 || a === null || a > 100 || f === null || f > 100 || pa === null || pa > 100 || pm === null || g === null || g > 100 || p === null || p <= 0) {
+      if (b === null || b <= 0 || a === null || a > 100 || f === null || f > 100 || mf === null || mf < 0 || pa === null || pa > 100 || pm === null || g === null || g > 100 || p === null || p <= 0) {
         fill(out, h('section', { class: 'card' }, h('p', { class: 'muted' }, t('Fill in the balance, both APRs, the intro months and a monthly payment.'))));
         return;
       }
-      const r = balanceTransfer({ balance: b, currentApr: a, feePercent: f, promoApr: pa, promoMonths: pm, goToApr: g, monthlyPayment: p });
+      const r = balanceTransfer({ balance: b, currentApr: a, feePercent: f, minimumFee: mf, promoApr: pa, promoMonths: pm, goToApr: g, monthlyPayment: p });
       const stayCost = r.stay.totalInterest, moveCost = r.transfer.totalInterest + r.fee;
       const verdict = !r.transfer.paidOff
         ? note(t('At this payment the transferred balance is never paid off. Pay more each month.'), 'danger')

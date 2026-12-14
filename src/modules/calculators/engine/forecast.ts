@@ -18,6 +18,11 @@ export interface RecurringItem {
   /** First occurrence. Sets the weekday for weekly/biweekly, the day for monthly, and the date for annual/once. */
   startDate?: ISODate;
   endDate?: ISODate;
+  /**
+   * Twice-a-month items only: the two days of the month, 1-31. A day past the
+   * month's end means its last day (31 = "last day"). Default [15, 31].
+   */
+  payDays?: [number, number];
 }
 
 export interface IncomeItem extends RecurringItem {
@@ -110,10 +115,12 @@ export function occurrences(item: RecurringItem, from: number, to: number, defau
       break;
     }
     case "semimonthly": {
-      // GUESS: paid on the 15th and the last day of the month.
+      // Default: the 15th and the last day of the month. Days past the month's end fall on its last day.
+      const days = [...new Set(item.payDays ?? [15, 31])].sort((x, y) => x - y);
+      for (const d of days) if (!Number.isInteger(d) || d < 1 || d > 31) throw new RangeError("payDays must be 1-31");
       for (let m = monthStart(lo); m < hi; m = monthStart(m, 1)) {
-        push(m + 14);
-        push(monthStart(m, 1) - 1);
+        const last = monthStart(m, 1) - 1;
+        for (const d of new Set(days.map((d) => Math.min(m + d - 1, last)))) push(d);
       }
       break;
     }
