@@ -11,6 +11,7 @@ import { saveFile } from '../../lib/backup';
 import { NeedsPasswordError, renderPdf } from './loadPdf';
 import { repoFromDb, type StatementsRepo } from './repo';
 import { groupStatements } from './statementHistory';
+import { switchedImport } from './budgetChecks';
 import './statements.css';
 
 export const statementsModule: FeatureModule = {
@@ -70,6 +71,15 @@ async function draw(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): P
               ctx.toast(t('Copy deleted'));
               await draw(root, ctx, repo);
             } }, t('Delete copy')));
+        }
+        if ((b.docType === 'bank' || b.docType === 'credit-card' || !b.docType) && b.transactionCount) {
+          actions.append(h('button', { type: 'button', class: 'st-link', onclick: async () => {
+            if (!window.confirm(t('Switch money in and out for every transaction from this statement? Use this if purchases show as money in.'))) return;
+            const switched = switchedImport(txs, b.id, new Date().toISOString());
+            await repo.putTransactions(switched);
+            ctx.toast(tn(switched.length, 'Switched {n} transaction', 'Switched {n} transactions'));
+            await draw(root, ctx, repo);
+          } }, t('Switch money in / out')));
         }
         const tot = totals.get(b.id);
         const cur = accounts.find((a) => a.id === b.accountId)?.currency ?? b.summary?.currency ?? 'USD';

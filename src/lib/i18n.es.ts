@@ -1059,4 +1059,12 @@ export const ES: Record<string, string> = {
   "Tap “Open sync file” and pick the file (on iPhone, look in Downloads or iCloud Drive in the Files picker). New statements, accounts and changes are added; nothing is replaced wholesale and nothing is counted twice.": "Toca “Abrir archivo de sincronización” y elige el archivo (en iPhone, búscalo en Descargas o en iCloud Drive). Se añaden los estados de cuenta, cuentas y cambios nuevos; no se reemplaza todo ni se cuenta nada dos veces.",
   "Open sync file": "Abrir archivo de sincronización",
   "Last brought in: {date}": "Última vez que se trajeron cambios: {date}",
+  "Switch them to money out": "Pasarlas a salidas de dinero",
+  "Switching turns every amount on that statement around: purchases become money out and payments become money in. Categories stay as they are.": "Al cambiarlo, se invierte cada importe de ese estado de cuenta: las compras pasan a ser salidas y los pagos, entradas. Las categorías no cambian.",
+  "Also spent this month, not included here: {list}. Pick the currency above to see it.": "También gastaste este mes, sin incluir aquí: {list}. Elige esa moneda arriba para verlo.",
+  "Switched {n} transaction": "Se cambió {n} movimiento",
+  "Switched {n} transactions": "Se cambiaron {n} movimientos",
+  "A card statement for “{account}” ({start} to {end}) has {n} purchase saved as money in, so it does not count as spending.": "Un estado de cuenta de “{account}” ({start} a {end}) tiene {n} compra guardada como entrada de dinero, así que no cuenta como gasto.",
+  "A card statement for “{account}” ({start} to {end}) has {n} purchases saved as money in, so they do not count as spending.": "Un estado de cuenta de “{account}” ({start} a {end}) tiene {n} compras guardadas como entradas de dinero, así que no cuentan como gasto.",
+  "Switch money in and out for every transaction from this statement? Use this if purchases show as money in.": "¿Cambiar entrada y salida de dinero en todos los movimientos de este estado de cuenta? Úsalo si las compras aparecen como entradas.",
 };

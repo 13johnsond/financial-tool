@@ -1,0 +1,69 @@
+/**
+ * Checks that keep card (and other) spending from going missing on the Budget screen. Pure.
+ *
+ *  - Which month to open on: this month if it has transactions, else the latest month that has
+ *    some (a statement imported in December usually ends in November).
+ *  - Spending in other currencies, so it is never silently left out of the one on screen.
+ *  - Card statements saved with money in and out the wrong way round (by an older version of the
+ *    reader, or by "switch all" on the review screen): purchases saved as money in do not count as
+ *    spending. Found per import so they can be switched back with one tap.
+ */
+import type { Account, Category, Cents, ID, ImportBatch, Transaction } from '../../lib/types';
+
+export function startMonth(transactions: Pick<Transaction, 'date'>[], today: string): string {
+  const now = today.slice(0, 7);
+  let latest = '';
+  for (const t of transactions) {
+    const m = t.date.slice(0, 7);
+    if (m === now) return now;
+    if (m < now && m > latest) latest = m;
+  }
+  return latest || now;
+}
+
+/** Spending (money out in fixed and variable categories, less refunds) per currency in a month. */
+export function spendingByCurrency(
+  transactions: Transaction[], currencyOf: (accountId: ID) => string, categories: Category[], month: string,
+): Map<string, Cents> {
+  const kind = new Map(categories.map((c) => [c.id, c.kind]));
+  const out = new Map<string, Cents>();
+  for (const t of transactions) {
+    if (!t.date.startsWith(month)) continue;
+    const k = t.categoryId ? kind.get(t.categoryId) : 'variable';
+    if (k === 'income' || k === 'transfer') continue;
+    const c = currencyOf(t.accountId);
+    out.set(c, (out.get(c) ?? 0) - t.amount);
+  }
+  for (const [c, v] of out) if (v <= 0) out.delete(c);
+  return out;
+}
+
+export interface ReversedImport { batch: ImportBatch; account: Account; purchasesAsMoneyIn: number }
+
+/**
+ * Card imports whose purchases look saved as money in: more money in than money out among
+ * spending categories (refunds are money in too, but they are never most of a card statement).
+ */
+export function reversedCardImports(
+  batches: ImportBatch[], accounts: Account[], transactions: Transaction[], categories: Category[],
+): ReversedImport[] {
+  const kind = new Map(categories.map((c) => [c.id, c.kind]));
+  const byBatch = new Map<ID, Transaction[]>();
+  for (const t of transactions) if (t.importBatchId) byBatch.set(t.importBatchId, [...(byBatch.get(t.importBatchId) ?? []), t]);
+  const out: ReversedImport[] = [];
+  for (const b of batches) {
+    const account = accounts.find((a) => a.id === b.accountId);
+    if (!account || account.type !== 'credit_card') continue;
+    const spend = (byBatch.get(b.id) ?? []).filter((t) => { const k = t.categoryId ? kind.get(t.categoryId) : 'variable'; return k === 'fixed' || k === 'variable' || k === undefined; });
+    const inCount = spend.filter((t) => t.amount > 0).length;
+    const inSum = spend.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+    const outSum = -spend.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+    if (inCount >= 2 && inSum > outSum) out.push({ batch: b, account, purchasesAsMoneyIn: inCount });
+  }
+  return out;
+}
+
+/** Every transaction of an import with money in and out switched. */
+export function switchedImport(transactions: Transaction[], batchId: ID, now: string): Transaction[] {
+  return transactions.filter((t) => t.importBatchId === batchId).map((t) => ({ ...t, amount: -t.amount, updatedAt: now }));
+}

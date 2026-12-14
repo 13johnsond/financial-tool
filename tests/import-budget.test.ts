@@ -8,7 +8,7 @@ import { parseStatement, parseMoney } from '../src/modules/import-budget/parseSt
 import { categorize, normalizeMerchant, recategorize, suggestRuleText, DEFAULT_CATEGORIES } from '../src/modules/import-budget/categorize.ts';
 import { buildImport } from '../src/modules/import-budget/importStatement.ts';
 import { summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
-import type { Category, CategoryRule, Transaction } from '../src/lib/types.ts';
+import type { Account, Category, CategoryRule, ImportBatch, Transaction } from '../src/lib/types.ts';
 import { layoutReport } from '../src/modules/import-budget/layoutReport.ts';
 import { migrateCategories } from '../src/modules/import-budget/categoryMigration.ts';
 import { ensureCategories, repoFromDb } from '../src/modules/import-budget/repo.ts';
@@ -553,5 +553,45 @@ describe('layout check', () => {
     expect(r).toMatch(/PAYMENTS AND OTHER CREDITS/);
     expect(r).toMatch(/\[date\] \| …[^|\n]*\| \[amount\]   => OUT \(section\)/);
     for (const secret of ['MERCADONA', 'VALENCIA', '4421', '45.90', '1,000.00', '11/16', '954']) assert.ok(!r.includes(secret), secret);
+  });
+});
+
+describe('budget checks: card spending never goes missing', async () => {
+  const { startMonth, spendingByCurrency, reversedCardImports, switchedImport } = await import('../src/modules/import-budget/budgetChecks.ts');
+  const { summarizeMonth } = await import('../src/modules/import-budget/budgetSummary.ts');
+  const cats = DEFAULT_CATEGORIES.map((c) => ({ ...c, monthlyBudget: 0 }));
+  const tx = (id: string, amount: number, categoryId: string, extra: Partial<Transaction> = {}): Transaction =>
+    ({ id, accountId: 'card', date: '2026-11-10', description: id, amount, categoryId, source: 'pdf', importBatchId: 'b1', createdAt: 'x', updatedAt: 'x', ...extra });
+  const card = { id: 'card', name: 'Chase', type: 'credit_card', currency: 'USD', balance: 0, balanceAsOf: '2026-11-30', createdAt: 'x', updatedAt: 'x' } as Account;
+  const batch = { id: 'b1', accountId: 'card', fileName: '', importedAt: 'x', periodStart: '2026-11-01', periodEnd: '2026-11-30', transactionCount: 4, docType: 'credit-card' } as ImportBatch;
+
+  it('card purchases count as spending; card payments do not', () => {
+    const s = summarizeMonth({ month: '2026-11', categories: cats, transactions: [tx('a', -5000, 'cat-dining'), tx('b', -2000, 'cat-shopping'), tx('p', 70000, 'cat-card-payment')] });
+    assert.equal(s.spending, 7000);
+    assert.equal(s.income, 0);
+  });
+
+  it('opens on the latest month with transactions when this month has none', () => {
+    assert.equal(startMonth([{ date: '2026-11-10' }, { date: '2026-10-01' }], '2026-12-14'), '2026-11');
+    assert.equal(startMonth([{ date: '2026-12-01' }, { date: '2026-11-10' }], '2026-12-14'), '2026-12');
+    assert.equal(startMonth([], '2026-12-14'), '2026-12');
+  });
+
+  it('reports spending in other currencies', () => {
+    const m = spendingByCurrency([tx('a', -5000, 'cat-dining'), tx('e', -900, 'cat-dining', { accountId: 'eur' })], (id) => (id === 'eur' ? 'EUR' : 'USD'), cats, '2026-11');
+    assert.deepEqual([...m], [['USD', 5000], ['EUR', 900]]);
+  });
+
+  it('finds a card statement with purchases saved as money in, and switching fixes it', () => {
+    const reversed = [tx('a', 5000, 'cat-dining'), tx('b', 2000, 'cat-shopping'), tx('c', 1500, 'cat-groceries'), tx('p', -70000, 'cat-card-payment')];
+    const found = reversedCardImports([batch], [card], reversed, cats);
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.purchasesAsMoneyIn, 3);
+    const fixed = switchedImport(reversed, 'b1', 'now');
+    assert.equal(summarizeMonth({ month: '2026-11', categories: cats, transactions: fixed }).spending, 8500);
+    assert.equal(reversedCardImports([batch], [card], fixed, cats).length, 0);
+    // A normal statement with a refund or two is left alone.
+    const normal = [tx('a', -5000, 'cat-dining'), tx('r', 1200, 'cat-shopping'), tx('r2', 300, 'cat-shopping'), tx('p', 70000, 'cat-card-payment')];
+    assert.equal(reversedCardImports([batch], [card], normal, cats).length, 0);
   });
 });
