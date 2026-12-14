@@ -30,11 +30,24 @@ export interface PdfJsLike {
   getDocument(src: { data: Uint8Array; password?: string; [opt: string]: unknown }): {
     promise: Promise<{
       numPages: number;
-      getPage(n: number): Promise<{ getTextContent(): Promise<{ items: unknown[] }> }>;
+      getPage(n: number): Promise<PdfPageLike>;
     }>;
     destroy(): Promise<void>;
   };
 }
+
+export interface PdfPageLike {
+  getTextContent(): Promise<{ items: unknown[] }>;
+}
+
+/**
+ * Reads a page that has (almost) no text, i.e. a scanned image, with OCR. Browser code passes one
+ * that renders the page and runs on-device OCR; without it, image-only PDFs raise PdfHasNoTextError.
+ */
+export type ReadPageImage = (page: PdfPageLike, pageNo: number, numPages: number) => Promise<TextLine[]>;
+
+/** A page with fewer text lines than this is treated as a scan (bank PDFs have dozens per page). */
+export const MIN_TEXT_LINES_PER_PAGE = 3;
 
 export class PdfHasNoTextError extends Error {
   constructor() {
@@ -48,7 +61,7 @@ export class PdfHasNoTextError extends Error {
 export async function extractLines(
   pdfjs: PdfJsLike,
   data: Uint8Array,
-  opts: { password?: string } = {},
+  opts: { password?: string; readPageImage?: ReadPageImage; onScannedPage?: () => void } = {},
 ): Promise<TextLine[]> {
   // pdf.js takes ownership of the buffer, so hand it a copy.
   const task = pdfjs.getDocument({
@@ -68,7 +81,11 @@ export async function extractLines(
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       const items = (content.items as RawItem[]).filter((i) => typeof i.str === 'string' && i.str.trim() !== '');
-      lines.push(...groupIntoLines(items, p));
+      const pageLines = groupIntoLines(items, p);
+      if (pageLines.length < MIN_TEXT_LINES_PER_PAGE && opts.readPageImage) {
+        opts.onScannedPage?.();
+        lines.push(...(await opts.readPageImage(page, p, doc.numPages)));
+      } else lines.push(...pageLines);
     }
   } finally {
     await task.destroy();

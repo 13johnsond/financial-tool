@@ -17,6 +17,9 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
-    "pdfjs-dist": "^6.5.438"
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/spa": "^1.0.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
   }
 }

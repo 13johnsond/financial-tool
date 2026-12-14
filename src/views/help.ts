@@ -78,22 +78,25 @@ function topics(): Topic[] {
       link: { label: t('Open Income'), view: 'income' },
     },
     {
-      // Statement import is changing (accounts created from statements, photos of paper statements).
-      // Update these steps when those features ship.
+      // Update these steps when accounts are created from statements.
       id: 'import',
       title: t('Import a bank or card statement'),
+      intro: t('A PDF downloaded from your bank’s website or app works best. Scanned PDFs and photos of paper statements work too.'),
       steps: [
-        t('Download the statement as a PDF from your bank’s website or app.'),
-        t('Go to More > Import, pick the account it belongs to and choose the PDF.'),
-        t('Check the review screen: a ✓ means every amount adds up to the statement’s balances. Tap an amount to switch money in / out, untick anything you want to skip.'),
+        t('Go to More > Import and pick the account the statement belongs to.'),
+        t('For a PDF, choose the file under “PDF statements”.'),
+        t('For paper, go to “Photos or scans of a paper statement” and tap “Take a photo” (or “Choose photos”). Add one photo per page with “Add another page”, then tap “Read”.'),
+        t('Check the review screen: a ✓ means every amount adds up to the statement’s balances, and highlighted rows were hard to read. Tap an amount to switch money in / out, untick anything you want to skip.'),
         t('Tap “Save transactions”. You can also update the account balance to the statement’s closing balance.'),
       ],
       points: [
         t('US, Spanish and Mexican statements are recognized automatically.'),
+        t('For photos, lay the page flat in good light and fill the screen with it.'),
+        t('The first scan takes a little longer while the app gets its scan reader ready (about 7 MB, once).'),
         t('Password-protected PDFs work: the app asks for the password.'),
         t('Transactions you already imported are marked, so nothing is counted twice.'),
       ],
-      note: t('The PDF is read on your device and never uploaded.'),
+      note: t('Statements and photos are read on your device and never uploaded.'),
       link: { label: t('Open Import'), view: 'import' },
     },
     {
