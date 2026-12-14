@@ -41,12 +41,24 @@ export interface Account {
   /** Credit cards only. */
   creditLimit?: Cents;
   minPayment?: Cents;
+  /** Credit cards only: how the card agreement figures the minimum payment. Missing = DEFAULT_MINIMUM_RULE. */
+  minimumRule?: MinimumPaymentRule;
   /** Day of month the payment is due (1-31). */
   dueDay?: number;
   archived?: boolean;
   notes?: string;
   createdAt: string; // ISO timestamp
   updatedAt: string;
+}
+
+/** Minimum payment = percentOfBalance% of the balance (+ the month's interest if plusInterest), at least `floor`. */
+export interface MinimumPaymentRule {
+  /** Percent of the balance, e.g. 1 for 1%. */
+  percentOfBalance: number;
+  /** Add the month's interest on top of the percentage. */
+  plusInterest: boolean;
+  /** Smallest minimum payment, in cents of the card's currency. */
+  floor: Cents;
 }
 
 export type IncomeFrequency = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly' | 'annual' | 'once';
@@ -59,6 +71,8 @@ export interface IncomeSource {
   frequency: IncomeFrequency;
   /** Whether `amount` is before tax (gross) or take-home (net). */
   basis: 'gross' | 'net';
+  /** Gross incomes only: estimated tax percent to get take-home pay. Missing = DEFAULT_TAX_PERCENT. */
+  taxPercent?: number;
   currency: CurrencyCode;
   /** Account the pay lands in, if any. */
   depositAccountId?: ID;

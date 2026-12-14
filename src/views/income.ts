@@ -1,10 +1,10 @@
 import type { AppContext, FeatureModule } from '../lib/module';
 import type { IncomeFrequency, IncomeSource } from '../lib/types';
 import { fill, h, field, moneyInput, select, sheet } from '../lib/dom';
-import { centsToInput, monthlyIncome, parseMoney, PERIODS_PER_YEAR } from '../lib/money';
+import { centsToInput, DEFAULT_TAX_PERCENT, monthlyIncome, monthlyTakeHome, parseMoney, parsePercent, PERIODS_PER_YEAR } from '../lib/money';
 import { newId, nowISO } from '../lib/id';
 import { CURRENCIES } from '../lib/currencies';
-import { t, tn } from '../lib/i18n';
+import { locale, t, tn } from '../lib/i18n';
 
 export const FREQ_LABELS: Record<IncomeFrequency, string> = {
   weekly: t('Every week'),
@@ -21,6 +21,12 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   const amount = moneyInput('amount', centsToInput(i?.amount));
   const freq = select('frequency', Object.entries(FREQ_LABELS) as [string, string][], i?.frequency ?? 'biweekly');
   const basis = select('basis', [['net', t('Take-home (after tax)')], ['gross', t('Before tax (gross)')]], i?.basis ?? 'net');
+  const tax = h('input', { name: 'tax', value: String(i?.taxPercent ?? DEFAULT_TAX_PERCENT), inputmode: 'decimal', placeholder: String(DEFAULT_TAX_PERCENT), autocomplete: 'off' });
+  const taxField = field(t('Estimated tax on this income %'), tax,
+    t('Only for before-tax pay. A rough guess of income tax and social security, so the app can estimate take-home pay. Check a payslip for your real number.'));
+  const syncBasis = () => { taxField.hidden = basis.value !== 'gross'; };
+  basis.addEventListener('change', syncBasis);
+  syncBasis();
   const cur = select('currency', CURRENCIES.map((c) => [c, c]), i?.currency ?? defaultCurrency);
   const acct = select('account', [['', t('Not set')]], i?.depositAccountId ?? '');
   const start = h('input', { name: 'start', type: 'date', value: i?.startDate ?? '' });
@@ -33,7 +39,8 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   const form = h('form', { class: 'form', novalidate: true },
     field(t('Name'), name),
     h('div', { class: 'row2' }, field(t('Amount each time'), amount), field(t('Currency'), cur)),
-    field(t('How often'), freq), field(t('Amount is'), basis, t('Take-home pay gives the most accurate budget.')),
+    field(t('How often'), freq), field(t('Amount is'), basis, t('Take-home pay (what lands in your bank) is easiest and most accurate. No tax math needed.')),
+    taxField,
     field(t('Paid into'), acct),
     h('div', { class: 'row2' }, field(t('Starts'), start), field(t('Ends'), end)),
     err,
@@ -50,12 +57,15 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
     const problems: string[] = [];
     if (!name.value.trim()) problems.push(t('Enter a name.'));
     if (amt === null || amt <= 0) problems.push(t('Enter an amount above zero, e.g. 2400.00'));
+    const isGross = basis.value === 'gross';
+    const taxPct = isGross ? (tax.value.trim() ? parsePercent(tax.value) : DEFAULT_TAX_PERCENT) : undefined;
+    if (isGross && (taxPct === null || taxPct! < 0 || taxPct! >= 100)) problems.push(t('Enter the tax as a percent from 0 to 99, e.g. 25'));
     if (start.value && end.value && end.value < start.value) problems.push(t('End date is before start date.'));
     if (problems.length) { err.textContent = problems.join(' '); return; }
     const now = nowISO();
     await ctx.db.put('incomes', {
       id: i?.id ?? newId(), name: name.value.trim(), amount: amt!, frequency: freq.value as IncomeFrequency,
-      basis: basis.value as 'net' | 'gross', currency: cur.value, depositAccountId: acct.value || undefined,
+      basis: basis.value as 'net' | 'gross', taxPercent: isGross ? taxPct! : undefined, currency: cur.value, depositAccountId: acct.value || undefined,
       startDate: start.value || undefined, endDate: end.value || undefined, createdAt: i?.createdAt ?? now, updatedAt: now,
     });
     s.close();
@@ -77,7 +87,9 @@ export const incomeView: FeatureModule = {
       const list = (await ctx.db.all('incomes')).sort((a, b) => monthlyIncome(b) - monthlyIncome(a));
       const inBase = list.filter((i) => i.currency === settings.baseCurrency);
       const sum = (basis: 'net' | 'gross') => inBase.filter((i) => i.basis === basis).reduce((t, i) => t + monthlyIncome(i), 0);
-      const net = sum('net'), gross = sum('gross');
+      const gross = sum('gross');
+      const takeHome = inBase.reduce((t, i) => t + monthlyTakeHome(i), 0);
+      const estimated = inBase.filter((i) => i.basis === 'gross').reduce((t, i) => t + monthlyTakeHome(i), 0);
       const yearly = (basis: 'net' | 'gross') => inBase.filter((i) => i.basis === basis).reduce((t, i) => t + i.amount * PERIODS_PER_YEAR[i.frequency], 0);
       fill(root, 
         h('header', { class: 'page-head' }, h('h1', {}, t('Income')),
@@ -86,12 +98,15 @@ export const incomeView: FeatureModule = {
           ? h('div', { class: 'empty' }, h('p', {}, t('Add your paychecks and other regular income.')),
               h('p', { class: 'muted' }, t('This is used for budgets, forecasts and payoff plans.')))
           : h('section', { class: 'card stats' },
-              net ? h('div', {}, h('small', { class: 'muted' }, t('Monthly take-home')), h('strong', { class: 'big' }, ctx.money(net, settings.baseCurrency)), h('small', { class: 'muted' }, t('{amount} a year', { amount: ctx.money(yearly('net'), settings.baseCurrency) }))) : null,
+              takeHome ? h('div', {}, h('small', { class: 'muted' }, t('Monthly take-home')), h('strong', { class: 'big' }, ctx.money(takeHome, settings.baseCurrency)),
+                h('small', { class: 'muted' }, estimated
+                  ? t('includes about {amount} estimated from before-tax pay', { amount: ctx.money(estimated, settings.baseCurrency) })
+                  : t('{amount} a year', { amount: ctx.money(yearly('net'), settings.baseCurrency) }))) : null,
               gross ? h('div', {}, h('small', { class: 'muted' }, t('Monthly before tax')), h('strong', { class: 'big' }, ctx.money(gross, settings.baseCurrency)), h('small', { class: 'muted' }, t('{amount} a year', { amount: ctx.money(yearly('gross'), settings.baseCurrency) }))) : null,
               inBase.length < list.length ? h('small', { class: 'muted' }, tn(list.length - inBase.length, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
         list.length ? h('section', { class: 'card' }, h('ul', { class: 'list' }, list.map((i) =>
           h('li', {}, h('button', { class: 'row', onclick: () => incomeForm(ctx, i, draw, settings.baseCurrency) },
-            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${FREQ_LABELS[i.frequency]} · ${i.basis === 'net' ? t('take-home') : t('before tax')}`)),
+            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${FREQ_LABELS[i.frequency]} · ${i.basis === 'net' ? t('take-home') : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) })}`)),
             h('span', { class: 'amount pos' }, ctx.money(i.amount, i.currency))))))) : null,
       );
     };

@@ -123,6 +123,10 @@ ol { padding-left: 20px; margin: 8px 0; }
 .view > :nth-child(n+6) { animation-delay: 150ms; }
 .stat .big { text-shadow: 0 0 18px color-mix(in srgb, currentColor 18%, transparent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.min-rule { margin: 4px 0 8px; }
+.min-rule summary { color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 32px; }
+.min-rule[open] summary { margin-bottom: 4px; }
+.min-rule[hidden] { display: none; }
 
 /* Help */
 .help-intro { margin: -4px 0 12px; }

@@ -5,6 +5,7 @@ import { centsToInput, isLiability, parseMoney, parsePercent } from '../lib/mone
 import { newId, nowISO, todayLocal } from '../lib/id';
 import { CURRENCIES } from '../lib/currencies';
 import { locale, t } from '../lib/i18n';
+import { describeMinimumRule, estimateMinimum, ruleFor } from '../lib/minimumRule';
 
 export const TYPE_LABELS: Record<AccountType, string> = {
   checking: t('Checking'),
@@ -42,15 +43,45 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
   const limit = moneyInput('limit', centsToInput(a?.creditLimit));
   const minPay = moneyInput('minPay', centsToInput(a?.minPayment));
   const due = h('input', { name: 'due', value: a?.dueDay?.toString() ?? '', inputmode: 'numeric', placeholder: t('1 to 31'), autocomplete: 'off' });
+  const rule = ruleFor(a);
+  const rulePct = h('input', { name: 'rulePct', value: rule.percentOfBalance.toString(), inputmode: 'decimal', placeholder: '1', autocomplete: 'off' });
+  const rulePlus = h('input', { type: 'checkbox', name: 'rulePlus', checked: rule.plusInterest });
+  const ruleFloor = moneyInput('ruleFloor', centsToInput(rule.floor));
+  const rulePreview = h('small', { class: 'hint', 'aria-live': 'polite' });
+  const ruleBox = h('details', { class: 'min-rule' },
+    h('summary', {}, t('How this card figures its minimum payment')),
+    h('p', { class: 'hint' }, t('Every card agreement has its own rule. Look for “minimum payment” in your card agreement or on a statement. Common rules: 1% of the balance plus interest, or 2% to 3% of the balance, with a floor of $25 to $40.')),
+    h('div', { class: 'row2' }, field(t('Percent of balance %'), rulePct), field(t('At least (floor)'), ruleFloor)),
+    h('label', { class: 'switch' }, rulePlus, h('span', {}, t('Add the month’s interest on top'))),
+    rulePreview);
   const notes = h('textarea', { name: 'notes', rows: 2 }, a?.notes ?? '');
   const err = h('p', { class: 'error', role: 'alert' });
 
   const balField = field(t('Balance'), bal);
   const aprField = field('', apr);
   const limitField = field(t('Credit limit'), limit);
-  const minField = field(t('Minimum payment'), minPay);
+  const minField = field(t('Minimum payment'), minPay, t('This month’s amount from your statement (optional).'));
   const dueField = field(t('Payment due day of month'), due);
   const last4Field = field(t('Last 4 digits'), last4, t('Optional. Never enter the full number.'));
+
+  const readRule = () => {
+    const pct = rulePct.value.trim() ? parsePercent(rulePct.value) : null;
+    const floor = ruleFloor.value.trim() ? parseMoney(ruleFloor.value) : 0;
+    if (pct === null || pct <= 0 || pct > 100 || floor === null || floor < 0) return null;
+    return { percentOfBalance: pct, plusInterest: rulePlus.checked, floor };
+  };
+  const previewRule = () => {
+    const r = readRule();
+    const money = (c: number) => ctx.money(c, cur.value);
+    if (!r) { rulePreview.textContent = t('Enter a percent above 0, e.g. 1'); return; }
+    const b = parseMoney(bal.value), rate = apr.value.trim() ? parsePercent(apr.value) : 0;
+    rulePreview.textContent = b && b > 0 && rate !== null
+      ? t('{rule}. With this balance, next month’s minimum is about {amount}.', { rule: describeMinimumRule(r, money), amount: money(estimateMinimum(b, rate, r)) })
+      : describeMinimumRule(r, money);
+  };
+  for (const el of [rulePct, rulePlus, ruleFloor, bal, apr, cur]) el.addEventListener('input', previewRule);
+  cur.addEventListener('change', previewRule);
+  previewRule();
 
   const sync = () => {
     const type = typeSel.value as AccountType;
@@ -62,6 +93,7 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
     hint.textContent = r.hint;
     limitField.hidden = type !== 'credit_card';
     minField.hidden = !debt;
+    ruleBox.hidden = type !== 'credit_card';
     dueField.hidden = !debt;
     last4Field.hidden = type === 'cash';
   };
@@ -71,7 +103,7 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
   const form = h('form', { class: 'form', novalidate: true },
     field(t('Type'), typeSel), field(t('Name'), name), field(t('Institution'), inst), last4Field,
     h('div', { class: 'row2' }, balField, field(t('Currency'), cur)),
-    field(t('Balance as of'), asOf), aprField, limitField, minField, dueField, field(t('Notes'), notes), err,
+    field(t('Balance as of'), asOf), aprField, limitField, minField, ruleBox, dueField, field(t('Notes'), notes), err,
     h('div', { class: 'actions' },
       a ? h('button', { type: 'button', class: 'btn danger-outline', onclick: async () => {
         if (!confirm(t('Delete “{name}” and all its transactions? This cannot be undone.', { name: a.name }))) return;
@@ -96,6 +128,9 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
     if (mp === null || (mp !== undefined && mp < 0)) problems.push(t('Minimum payment must be a positive amount.'));
     const dd = debt && due.value.trim() ? Number(due.value) : undefined;
     if (dd !== undefined && !(Number.isInteger(dd) && dd >= 1 && dd <= 31)) problems.push(t('Due day must be 1 to 31.'));
+    const minRule = type === 'credit_card' ? readRule() : undefined;
+    if (minRule === null) ruleBox.open = true;
+    if (minRule === null) problems.push(t('Check the minimum payment rule: the percent must be above 0 and the floor 0 or more.'));
     if (problems.length) { err.textContent = problems.join(' '); return; }
     const now = nowISO();
     const rec: Account = {
@@ -110,6 +145,7 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
       apr: rate ?? undefined,
       creditLimit: lim ?? undefined,
       minPayment: mp ?? undefined,
+      minimumRule: minRule ?? undefined,
       dueDay: dd,
       archived: a?.archived,
       notes: notes.value.trim() || undefined,
