@@ -13,6 +13,7 @@ import { incomeView } from './views/income';
 import { settingsView } from './views/settings';
 import { moreView } from './views/more';
 import { helpView } from './views/help';
+import { syncView } from './views/sync';
 import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
 import { applyTheme, watchSystemTheme } from './lib/theme';
@@ -56,7 +57,7 @@ async function start() {
   const modTabs = featureModules.filter((m) => m.placement === 'tab');
   const tabs: FeatureModule[] = [homeView, accountsView, incomeView, ...modTabs].slice(0, MAX_TABS - 1);
   const overflow = [...[homeView, accountsView, incomeView, ...modTabs].slice(MAX_TABS - 1)];
-  const moreItems = () => [...overflow, ...featureModules.filter((m) => m.placement === 'more'), settingsView, helpView];
+  const moreItems = () => [...overflow, ...featureModules.filter((m) => m.placement === 'more'), syncView, settingsView, helpView];
   const more = moreView(moreItems);
   tabs.push(more);
   const all = new Map<string, FeatureModule>([...tabs, ...moreItems()].map((m) => [m.id, m]));

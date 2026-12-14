@@ -91,6 +91,8 @@ export const settingsView: FeatureModule = {
       h('section', { class: 'card' }, h('h2', {}, t('Backup')),
         h('p', { class: 'small muted' }, lastBackup ? t('Last backup: {date}', { date: new Date(lastBackup).toLocaleDateString(locale()) }) : t('No backup saved yet.')),
         h('p', { class: 'small' }, t('Use a backup to move your data to a new phone or computer, or to keep it safe. Add a passphrase so the file is unreadable without it (if you forget the passphrase, the backup cannot be opened).')),
+        h('p', { class: 'small' }, t('Using the app on more than one device? “Restore” replaces everything; to add one device’s changes to another, use Sync devices.')),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ctx.go('sync') }, t('Open Sync devices'))),
         pass, h('div', { class: 'actions' }, exportBtn, h('button', { class: 'btn', onclick: () => fileIn.click() }, t('Restore from file')), fileIn),
         h('label', { class: 'switch' }, reminder, h('span', {}, t('Remind me to save a backup every month')), h('small', { class: 'hint' }, t('Shown on the Overview screen. The app cannot send notifications.')))),
       lockCard,

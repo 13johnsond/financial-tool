@@ -42,7 +42,7 @@ function topics(): Topic[] {
         t('Windows, Mac or Linux: open the link in Chrome or Edge and click the install icon at the right of the address bar.'),
         t('Mac with Safari: choose File > Add to Dock.'),
       ],
-      note: t('Each phone or computer keeps its own separate copy of your data. To move your data, use a backup (see below).'),
+      note: t('Each phone or computer keeps its own separate copy of your data. To bring statements and changes from one to another, use Sync devices (see below).'),
     },
     {
       id: 'lock',
@@ -172,6 +172,20 @@ function topics(): Topic[] {
         t('Currency converter: convert between currencies with downloaded or your own rates.'),
       ],
       link: { label: t('Open More'), view: 'more' },
+    },
+    {
+      id: 'sync',
+      title: t('Sync your phone and computer'),
+      intro: t('Statements you import on your computer do not appear on your phone by themselves (and the other way round), because nothing is stored online. A sync file carries them across.'),
+      steps: [
+        t('On the device with the new data, go to More > Sync devices.'),
+        t('Type a sync passphrase (use the same one on all your devices) and tap “Save sync file”.'),
+        t('iPhone: choose AirDrop to your other device, or “Save to Files” > iCloud Drive. Computer: the file goes to Downloads; AirDrop it or put it in iCloud Drive.'),
+        t('On the other device, go to More > Sync devices, tap “Open sync file” and pick the file.'),
+        t('Check the list of changes and tap “Add these changes”.'),
+      ],
+      note: t('Nothing is replaced and nothing is counted twice: new items are added, and where the same thing was changed on both devices the newest change is kept. Deletions (such as undoing an import) carry over too. To make both devices match, sync in both directions.'),
+      link: { label: t('Open Sync devices'), view: 'sync' },
     },
     {
       id: 'backup',
