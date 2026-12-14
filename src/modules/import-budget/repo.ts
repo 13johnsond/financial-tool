@@ -4,11 +4,13 @@
 import type { DB } from '../../lib/db';
 import type { Account, Category, CategoryRule, ID, ImportBatch, StatementFile, Transaction } from '../../lib/types';
 import { localDefaultCategories } from './categoryNames';
+import { CATEGORIES_VERSION, migrateCategories } from './categoryMigration';
 import type { BalanceUndo } from './accountBalance';
 
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 const UNDO_KEY = 'importBudget.balanceUndo.';
 const KEEP_FILES_KEY = 'importBudget.keepFiles';
+const CAT_VERSION_KEY = 'importBudget.categoriesVersion';
 
 export interface StatementsRepo {
   accounts(): Promise<Account[]>;
@@ -41,6 +43,9 @@ export interface StatementsRepo {
   deleteStatementFile(id: ID): Promise<void>;
   /** Keep a copy of each imported statement on the device (default on). */
   keepFiles(): Promise<boolean>;
+  /** Which starter category list the saved categories follow (1 = the first one). */
+  categoriesVersion(): Promise<number>;
+  setCategoriesVersion(v: number): Promise<void>;
   setKeepFiles(on: boolean): Promise<void>;
 }
 
@@ -71,15 +76,27 @@ export function repoFromDb(db: DB): StatementsRepo {
     putStatementFile: (f) => db.put('statementFiles', f),
     deleteStatementFile: (id) => db.delete('statementFiles', id),
     keepFiles: () => db.getSetting<boolean>(KEEP_FILES_KEY, true),
+    categoriesVersion: () => db.getSetting<number>(CAT_VERSION_KEY, 1),
+    setCategoriesVersion: (v) => db.setSetting(CAT_VERSION_KEY, v),
     setKeepFiles: (on) => db.setSetting(KEEP_FILES_KEY, on),
   };
 }
 
-/** First run: add the starter categories (with no budgets) if the user has none. */
+/** First run: add the starter categories (with no budgets). Later: move saved categories to the current starter list once. */
 export async function ensureCategories(repo: StatementsRepo): Promise<Category[]> {
   const existing = await repo.categories();
-  if (existing.length) return existing;
-  const fresh = localDefaultCategories().map((c) => ({ ...c, monthlyBudget: 0 }));
-  await repo.putCategories(fresh);
-  return fresh;
+  if (!existing.length) {
+    const fresh = localDefaultCategories().map((c) => ({ ...c, monthlyBudget: 0 }));
+    await repo.putCategories(fresh);
+    await repo.setCategoriesVersion(CATEGORIES_VERSION);
+    return fresh;
+  }
+  if ((await repo.categoriesVersion()) >= CATEGORIES_VERSION) return existing;
+  const [transactions, rules, manualIds] = await Promise.all([repo.transactions(), repo.rules(), repo.manualIds()]);
+  const m = migrateCategories({ categories: existing, transactions, rules, manualIds, now: new Date().toISOString() });
+  if (m.categories.length) await repo.putCategories(m.categories);
+  await repo.putTransactions(m.transactions);
+  for (const r of m.rules) await repo.putRule(r);
+  await repo.setCategoriesVersion(CATEGORIES_VERSION);
+  return repo.categories();
 }
