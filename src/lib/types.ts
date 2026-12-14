@@ -124,6 +124,23 @@ export interface ImportBatch {
   periodStart?: ISODate;
   periodEnd?: ISODate;
   transactionCount: number;
+  /** This import created its account (so undoing it can remove the account too). */
+  createdAccount?: boolean;
+}
+
+/** The original statement file (PDF or photo), kept on the device so it can be looked at later. id = ImportBatch.id. */
+export interface StatementFile {
+  id: ID;
+  accountId: ID;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  data: ArrayBuffer;
+  /** Photos of a paper statement: pages 2 onwards (page 1 is `data`). */
+  pages?: { mimeType: string; data: ArrayBuffer }[];
+  periodStart?: ISODate;
+  periodEnd?: ISODate;
+  addedAt: string;
 }
 
 /** Free-form key/value settings and module data (e.g. saved payoff plans, cached FX rates). */

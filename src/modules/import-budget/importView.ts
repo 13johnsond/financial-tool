@@ -1,10 +1,15 @@
 /**
- * "Import statement" screen: pick account -> pick PDF(s) -> review -> save. All on the device.
+ * "Import statement" screen: pick PDF(s) -> review (account found or added from the statement) -> save.
+ * All on the device.
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
-import type { Account, Category, ImportBatch } from '../../lib/types';
-import { decideBalanceUpdate, undoBalance, type BalanceDecision } from './accountBalance';
-import { parseStatement, type StatementRegion } from './parseStatement';
+import type { Account, Category } from '../../lib/types';
+import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
+import { parseStatement, type ParsedStatement, type StatementRegion } from './parseStatement';
+import { detectAccount, fillBlanks, matchAccount, newAccountFromStatement, suggestAccountName, type DetectedAccount } from './detectAccount';
+import { saveImport, undoImport, undoRemovesAccount, type StoredFileInput } from './saveImport';
+import type { TextLine } from './extractText';
+import { TYPE_LABELS } from '../../views/accounts';
 import { buildImport, type ImportPreview } from './importStatement';
 import { readStatementFile, readStatementImages, NeedsPasswordError, type ReadProgress, type ReadResult } from './loadPdf';
 import { flagUncertainRows } from './ocr/ocrLines';
@@ -12,8 +17,8 @@ import { isImageFile, photoPicker } from './ocr/photoPicker';
 import { PdfHasNoTextError } from './extractText';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
 import { h } from '../../lib/dom';
-import { newId } from '../../lib/id';
-import { t, tn } from '../../lib/i18n';
+import { newId, todayLocal } from '../../lib/id';
+import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
 import './statements.css';
 
@@ -38,12 +43,9 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('p', { class: 'st-muted' },
       t('Your statement is read on this device only. Nothing is uploaded. A PDF downloaded from your bank\'s website or app works best. Scanned PDFs and photos of paper statements work too.')),
   );
-  if (!accounts.length) {
-    wrap.append(h('div', { class: 'st-card' }, h('p', {}, t('Add an account first, so we know where these transactions belong.')),
-      h('button', { type: 'button', onclick: () => ctx.go('accounts') }, t('Add an account'))));
-    return;
-  }
+  // Default: work out the account from the statement (and add it if it is new).
   const select = h('select', { 'aria-label': t('Account') },
+    h('option', { value: '' }, t('Find it from the statement')),
     ...accounts.map((a) => h('option', { value: a.id }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''}`)));
   // Statement format. Auto works for most; forcing it helps when a statement has too few clues.
   const formatSel = h('select', { 'aria-label': t('Statement format') },
@@ -51,10 +53,11 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('option', { value: 'us' }, t('United States (11/25/2026, 1,234.56)')),
     h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
     h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
+  const keep = h('input', { type: 'checkbox', checked: await repo.keepFiles(), 'aria-label': t('Keep a copy of each statement on this device') });
+  keep.addEventListener('change', () => repo.setKeepFiles(keep.checked));
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, 'aria-label': t('Statement PDF') });
   const status = h('p', { class: 'st-muted', role: 'status' });
   const region = () => formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
-  const account = () => accounts.find((a) => a.id === select.value)!;
   let busy = false;
   /** Each PDF is one statement; pictures picked together are the pages of one statement. */
   const importSources = async (sources: StatementSource[]) => {
@@ -62,9 +65,9 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     busy = true;
     try {
       for (const src of sources) {
-        const preview = await readAndPreview(src, account(), repo, status, region());
-        if (!preview) continue;
-        const saved = await renderReview(root, ctx, repo, account(), preview, sources.length > 1);
+        const read = await readStatement(src, status, region());
+        if (!read) continue;
+        const saved = await renderReview(root, ctx, repo, { ...read, source: src, chosenAccountId: select.value || undefined, keepFile: keep.checked }, sources.length > 1);
         if (!saved) break;
       }
     } finally {
@@ -79,21 +82,27 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     void importSources(pics.length ? [...pdfs, { kind: 'photos', files: pics }] : pdfs);
   });
   const photos = photoPicker((files) => importSources([{ kind: 'photos', files }]));
-  wrap.append(h('div', { class: 'st-card' }, h('label', {}, `${t('Account')} `, select), h('p', {}), h('label', {}, `${t('Format')} `, formatSel), h('p', {}),
+  wrap.append(h('div', { class: 'st-card' },
+    h('label', {}, `${t('Account')} `, select),
+    h('p', { class: 'st-muted' }, t('New accounts are added for you. You can check them before saving.')),
+    h('label', {}, `${t('Format')} `, formatSel), h('p', {}),
+    h('label', { class: 'st-row' }, h('span', {}, t('Keep a copy of each statement on this device')), keep), h('p', {}),
     h('h3', {}, t('PDF statements')), file, h('p', {}), photos, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
+  wrap.append(h('button', { type: 'button', onclick: () => ctx.go('statements') }, t('See all statements')));
 }
+
+interface ReadStatement { lines: TextLine[]; parsed: ParsedStatement; name: string }
 
 type StatementSource = { kind: 'pdf'; file: File } | { kind: 'photos'; files: File[] };
 
 function sourceName(src: StatementSource): string {
   if (src.kind === 'pdf') return src.file.name;
-  const d = new Date();
-  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const date = todayLocal();
   return tn(src.files.length, 'Photo of statement ({date})', 'Photos of statement, {n} pages ({date})', { date });
 }
 
-async function readAndPreview(src: StatementSource, account: Account, repo: StatementsRepo, status: HTMLElement, region?: StatementRegion): Promise<ImportPreview | null> {
+async function readStatement(src: StatementSource, status: HTMLElement, region?: StatementRegion): Promise<ReadStatement | null> {
   const name = sourceName(src);
   status.textContent = t('Reading {file}…', { file: name });
   const onProgress: ReadProgress = ({ page, pages, fraction, stage }) => {
@@ -110,11 +119,7 @@ async function readAndPreview(src: StatementSource, account: Account, repo: Stat
         flagUncertainRows(parsed.transactions, read.ocrLines);
         parsed.warnings.unshift(t('This statement was read from a scan or photo. Check the dates and amounts against the paper, especially highlighted rows.'));
       }
-      if (parsed.currency && parsed.currency !== account.currency) {
-        parsed.warnings.unshift(t('This statement looks like it is in {currency}, but the account “{account}” is set to {accountCurrency}. Check you picked the right account.', { currency: parsed.currency, account: account.name, accountCurrency: account.currency }));
-      }
-      const [existing, rules, categories] = await Promise.all([repo.transactions(), repo.rules(), ensureCategories(repo)]);
-      return buildImport({ parsed, accountId: account.id, fileName: name, existing, rules, categories, newId });
+      return { lines: read.lines, parsed, name };
     } catch (e) {
       if (e instanceof NeedsPasswordError) {
         // window.prompt is plain but works everywhere, including iOS home-screen apps.
@@ -136,126 +141,233 @@ async function readAndPreview(src: StatementSource, account: Account, repo: Stat
   return null;
 }
 
+interface ReviewInput extends ReadStatement {
+  source: StatementSource;
+  /** Account picked on the first screen; otherwise it is found (or made) from the statement. */
+  chosenAccountId?: string;
+  keepFile: boolean;
+}
+
+const NEW = '__new__';
+
 /** Resolves true when saved, false when cancelled. */
-function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, account: Account, p: ImportPreview, more: boolean): Promise<boolean> {
-  return new Promise(async (resolve) => {
-    const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
-    const include = new Map(p.rows.map((r) => [r.tx.id, !r.duplicate]));
-    const touched = new Set<string>();
-    root.replaceChildren();
-    const wrap = h('div', { class: 'st-wrap' });
-    root.append(wrap);
+async function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, input: ReviewInput, more: boolean): Promise<boolean> {
+  const [accountsAll, rules, existing, baseCurrency] = await Promise.all([repo.accounts(), repo.rules(), repo.transactions(), repo.baseCurrency()]);
+  await ensureCategories(repo);
+  const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
+  const accounts = accountsAll.filter((a) => !a.archived);
+  const detected = detectAccount(input.lines, input.parsed);
+  const match = matchAccount(detected, accounts);
+  const suggested = suggestAccountName(detected);
+  const fresh = newAccountFromStatement(detected, { id: newId(), name: suggested, baseCurrency, now: new Date().toISOString(), today: todayLocal() });
+  let targetId = input.chosenAccountId ?? match.account?.id ?? NEW;
+  let newName = suggested;
 
-    wrap.append(h('h2', {}, t('Review {file}', { file: p.batch.fileName })), h('p', { class: 'st-muted' },
-      `${account.name} · ${t('{start} to {end}', { start: p.batch.periodStart ?? '?', end: p.batch.periodEnd ?? '?' })} · ${tn(p.rows.length, '{n} transaction found', '{n} transactions found')}`));
+  // What the user changed, by row number, so it survives switching accounts.
+  const flipped = new Set<number>();
+  const picked = new Map<number, string>();
+  const included = new Map<number, boolean>();
 
-    // Live check: the statement's opening and closing balances vs. the rows (re-checked when a sign is flipped).
-    const banner = h('div', { class: 'st-card' });
-    const reconLine = h('strong', {});
-    const updateRecon = () => {
-      const r = p.reconciliation;
-      if (!r) { reconLine.className = 'st-warn'; reconLine.textContent = t('Could not find the statement balances to double check totals. Please look over the list.'); return; }
-      const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
-      const diff = r.expectedNet - net;
-      reconLine.className = diff === 0 ? 'st-ok' : 'st-warn';
-      reconLine.textContent = diff === 0
-        ? t('✓ Every amount matches the statement\'s opening and closing balances.')
-        : t('Totals are off by {amount} compared with the statement. A line may be missing or have the wrong sign.', { amount: ctx.money(Math.abs(diff), account.currency) });
-    };
-    updateRecon();
-    banner.append(reconLine);
-    for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, statementWarning(w)));
-    wrap.append(banner);
-
-    // Account balance from the statement's closing balance (newer statements only).
-    const balBox = h('input', { type: 'checkbox', 'aria-label': t('Update the account balance') });
-    const balText = h('span', {});
-    const balCard = h('div', { class: 'st-card' }, h('label', { class: 'st-row' }, balText, balBox));
-    let decision: BalanceDecision = { kind: 'no-balance' };
-    let userTouchedBal = false;
-    balBox.addEventListener('change', () => { userTouchedBal = true; });
-    const owed = account.type === 'credit_card' || account.type === 'loan';
-    const updateBalance = () => {
-      const r = p.reconciliation;
-      const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
-      decision = decideBalanceUpdate({
-        account, closing: r?.closing, periodEnd: p.batch.periodEnd, statementCurrency: p.statementCurrency,
-        totalsMatch: !!r && r.expectedNet === net,
+  return new Promise((resolve) => {
+    const draw = () => {
+      const isNew = targetId === NEW;
+      const account = isNew ? { ...fresh, name: newName } : accounts.find((a) => a.id === targetId)!;
+      const p: ImportPreview = buildImport({ parsed: input.parsed, accountId: account.id, fileName: input.name, existing, rules, categories, newId });
+      p.rows.forEach((r, i) => {
+        if (flipped.has(i)) r.tx.amount = -r.tx.amount;
+        const c = picked.get(i);
+        if (c) r.tx.categoryId = c;
       });
-      const canApply = decision.kind === 'update' || decision.kind === 'check-first';
-      balBox.hidden = !canApply;
-      if (!userTouchedBal) balBox.checked = decision.kind === 'update';
-      if (decision.kind === 'update' || decision.kind === 'check-first') {
-        const amount = ctx.money(decision.balance, account.currency);
-        balText.textContent = (owed
-          ? t('Update the amount owed on {account} to {amount} as of {date}', { account: account.name, amount, date: decision.asOf })
-          : t('Update the balance of {account} to {amount} as of {date}', { account: account.name, amount, date: decision.asOf }))
-          + (decision.kind === 'check-first' ? ` ${t('(the totals do not match yet, so check before ticking this)')}` : '');
-      } else if (decision.kind === 'older') {
-        balText.textContent = t('The account balance stays as it is: this statement is older than the balance you have ({date}).', { date: account.balanceAsOf });
-      } else if (decision.kind === 'same') {
-        balText.textContent = t('The account balance already matches this statement.');
-      } else if (decision.kind === 'currency') {
-        balText.textContent = t('The account balance stays as it is: the statement is in a different currency.');
-      } else {
-        balText.textContent = t('The account balance stays as it is: no closing balance was found on this statement.');
-      }
-    };
-    updateBalance();
-    wrap.append(balCard);
+      const include = (i: number) => included.get(i) ?? !p.rows[i]!.duplicate;
 
-    const list = h('div', { class: 'st-card' });
-    list.append(h('p', { class: 'st-muted' }, t('Tap an amount to switch money in / money out. Highlighted rows were hard to read.')));
-    for (const r of p.rows) {
-      const box = h('input', { type: 'checkbox', checked: include.get(r.tx.id), 'aria-label': t('Include') });
-      box.addEventListener('change', () => include.set(r.tx.id, box.checked));
-      const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: t('Switch money in / out') }, ctx.money(r.tx.amount, account.currency));
-      amt.addEventListener('click', () => {
-        r.tx.amount = -r.tx.amount;
-        amt.textContent = ctx.money(r.tx.amount, account.currency);
-        amt.classList.toggle('st-in', r.tx.amount > 0);
-        updateRecon();
-        updateBalance();
-      });
-      const sel = categorySelect(categories, r.tx.categoryId);
-      sel.addEventListener('change', () => { r.tx.categoryId = sel.value; touched.add(r.tx.id); });
-      list.append(h('div', { class: `st-tx ${r.parsed.confidence === 'low' ? 'low' : ''} ${r.duplicate ? 'dupe' : ''}` },
-        box,
-        h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ` · ${t('already imported')}` : ''}`)),
-        amt,
-        h('span', {}), sel, h('span', {}),
-      ));
-    }
-    wrap.append(list);
+      root.replaceChildren();
+      const wrap = h('div', { class: 'st-wrap' });
+      root.append(wrap);
+      wrap.append(h('h2', {}, t('Review {file}', { file: p.batch.fileName })), h('p', { class: 'st-muted' },
+        `${t('{start} to {end}', { start: p.batch.periodStart ?? '?', end: p.batch.periodEnd ?? '?' })} · ${tn(p.rows.length, '{n} transaction found', '{n} transactions found')}`));
 
-    const save = h('button', { type: 'button' }, t('Save transactions'));
-    const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
-    save.addEventListener('click', async () => {
-      save.disabled = true;
-      const txs = p.rows.filter((r) => include.get(r.tx.id)).map((r) => r.tx);
-      const batch: ImportBatch = { ...p.batch, transactionCount: txs.length };
-      await repo.putBatch(batch);
-      await repo.putTransactions(txs);
-      if (touched.size) {
-        const m = await repo.manualIds();
-        for (const id of touched) if (include.get(id)) m.add(id);
-        await repo.setManualIds(m);
+      // ---- Which account
+      const acctCard = h('div', { class: 'st-card' }, h('h3', {}, t('Account')));
+      const found = [detected.institution, TYPE_LABELS[detected.type], detected.last4 ? `••${detected.last4}` : null, detected.currency].filter(Boolean).join(' · ');
+      acctCard.append(h('p', { class: 'st-muted' }, t('Found on the statement: {details}', { details: found })));
+      const acctSel = h('select', { 'aria-label': t('Account') },
+        h('option', { value: NEW, selected: isNew }, t('New account')),
+        ...accounts.map((a) => h('option', { value: a.id, selected: a.id === targetId }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''} (${a.currency})`)));
+      acctSel.addEventListener('change', () => { targetId = acctSel.value; draw(); });
+      acctCard.append(acctSel);
+      if (isNew) {
+        const name = h('input', { value: newName, 'aria-label': t('Name'), autocomplete: 'off' });
+        name.addEventListener('input', () => { newName = name.value; });
+        const cur = account.currency;
+        acctCard.append(h('label', {}, `${t('Name')} `, name),
+          h('p', { class: 'st-muted' }, t('A new {type} account in {currency} will be added when you save.', { type: TYPE_LABELS[account.type].toLowerCase(), currency: cur })));
+        const extras = cardExtras(ctx, detected, cur);
+        if (extras) acctCard.append(h('p', { class: 'st-muted' }, extras));
+      } else if (!input.chosenAccountId && match.account?.id === targetId) {
+        acctCard.append(h('p', { class: match.confidence === 'exact' ? 'st-ok' : 'st-muted' }, match.confidence === 'exact'
+          ? t('✓ Matched by the last 4 digits.')
+          : t('Matched by bank and account type. Check this is the right account.')));
       }
-      if (balBox.checked && !balBox.hidden && (decision.kind === 'update' || decision.kind === 'check-first')) {
-        // Re-read the account so nothing edited meanwhile is lost.
-        const fresh = (await repo.accounts()).find((a) => a.id === account.id);
-        if (fresh) {
-          await repo.setBalanceUndo(batch.id, { accountId: fresh.id, previousBalance: fresh.balance, previousAsOf: fresh.balanceAsOf,
-            appliedBalance: decision.balance, appliedAsOf: decision.asOf });
-          await repo.putAccount({ ...fresh, balance: decision.balance, balanceAsOf: decision.asOf, updatedAt: new Date().toISOString() });
+      if (!isNew) {
+        const patch = fillBlanks(account, detected);
+        if (patch) acctCard.append(h('p', { class: 'st-muted' }, t('Details missing from this account will be filled in from the statement: {details}', { details: patchLabels(patch).join(', ') })));
+      }
+      if (input.parsed.currency && input.parsed.currency !== account.currency) {
+        acctCard.append(h('p', { class: 'st-warn' }, t('This statement looks like it is in {currency}, but the account “{account}” is set to {accountCurrency}. Check you picked the right account.', { currency: input.parsed.currency, account: account.name, accountCurrency: account.currency })));
+      }
+      wrap.append(acctCard);
+
+      // ---- Live check: the statement's opening and closing balances vs. the rows (re-checked when a sign is flipped).
+      const banner = h('div', { class: 'st-card' });
+      const reconLine = h('strong', {});
+      const updateRecon = () => {
+        const r = p.reconciliation;
+        if (!r) { reconLine.className = 'st-warn'; reconLine.textContent = t('Could not find the statement balances to double check totals. Please look over the list.'); return; }
+        const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
+        const diff = r.expectedNet - net;
+        reconLine.className = diff === 0 ? 'st-ok' : 'st-warn';
+        reconLine.textContent = diff === 0
+          ? t('✓ Every amount matches the statement\'s opening and closing balances.')
+          : t('Totals are off by {amount} compared with the statement. A line may be missing or have the wrong sign.', { amount: ctx.money(Math.abs(diff), account.currency) });
+      };
+      updateRecon();
+      banner.append(reconLine);
+      for (const w of p.warnings.filter((w) => !/do not add up|opening and closing balances/.test(w))) banner.append(h('p', { class: 'st-muted' }, statementWarning(w)));
+      wrap.append(banner);
+
+      // ---- Account balance from the statement's closing balance (newer statements only).
+      const balBox = h('input', { type: 'checkbox', 'aria-label': t('Update the account balance') });
+      const balText = h('span', {});
+      const balCard = h('div', { class: 'st-card' }, h('label', { class: 'st-row' }, balText, balBox));
+      let decision: BalanceDecision = { kind: 'no-balance' };
+      let userTouchedBal = false;
+      balBox.addEventListener('change', () => { userTouchedBal = true; });
+      const owed = account.type === 'credit_card' || account.type === 'loan';
+      const updateBalance = () => {
+        const r = p.reconciliation;
+        const net = p.rows.reduce((s, row) => s + row.tx.amount, 0);
+        decision = decideBalanceUpdate({
+          account, closing: r?.closing, periodEnd: p.batch.periodEnd, statementCurrency: p.statementCurrency,
+          totalsMatch: !!r && r.expectedNet === net,
+        });
+        const d = decision;
+        const canApply = d.kind === 'update' || d.kind === 'check-first';
+        balBox.hidden = !canApply;
+        if (!userTouchedBal) balBox.checked = d.kind === 'update';
+        const checkFirst = d.kind === 'check-first' ? ` ${t('(the totals do not match yet, so check before ticking this)')}` : '';
+        if ((d.kind === 'update' || d.kind === 'check-first') && isNew) {
+          const amount = ctx.money(d.balance, account.currency);
+          balText.textContent = (owed
+            ? t('Start the new account with {amount} owed as of {date}', { amount, date: d.asOf })
+            : t('Start the new account with a balance of {amount} as of {date}', { amount, date: d.asOf })) + checkFirst;
+        } else if (d.kind === 'update' || d.kind === 'check-first') {
+          const amount = ctx.money(d.balance, account.currency);
+          balText.textContent = (owed
+            ? t('Update the amount owed on {account} to {amount} as of {date}', { account: account.name, amount, date: d.asOf })
+            : t('Update the balance of {account} to {amount} as of {date}', { account: account.name, amount, date: d.asOf })) + checkFirst;
+        } else if (isNew) {
+          balText.textContent = t('No closing balance was found, so the new account starts at 0. You can change it in Accounts.');
+        } else if (decision.kind === 'older') {
+          balText.textContent = t('The account balance stays as it is: this statement is older than the balance you have ({date}).', { date: account.balanceAsOf });
+        } else if (decision.kind === 'same') {
+          balText.textContent = t('The account balance already matches this statement.');
+        } else if (decision.kind === 'currency') {
+          balText.textContent = t('The account balance stays as it is: the statement is in a different currency.');
+        } else {
+          balText.textContent = t('The account balance stays as it is: no closing balance was found on this statement.');
         }
-      }
-      ctx.toast(tn(txs.length, 'Saved {n} transaction', 'Saved {n} transactions'));
-      resolve(true);
-    });
-    cancel.addEventListener('click', () => resolve(false));
-    wrap.append(h('div', { class: 'st-row' }, cancel, save));
+      };
+      updateBalance();
+      wrap.append(balCard);
+
+      // ---- Transactions
+      const list = h('div', { class: 'st-card' });
+      list.append(h('p', { class: 'st-muted' }, t('Tap an amount to switch money in / money out. Highlighted rows were hard to read.')));
+      p.rows.forEach((r, i) => {
+        const box = h('input', { type: 'checkbox', checked: include(i), 'aria-label': t('Include') });
+        box.addEventListener('change', () => included.set(i, box.checked));
+        const amt = h('button', { class: `st-amt ${r.tx.amount > 0 ? 'st-in' : ''}`, type: 'button', title: t('Switch money in / out') }, ctx.money(r.tx.amount, account.currency));
+        amt.addEventListener('click', () => {
+          r.tx.amount = -r.tx.amount;
+          if (flipped.has(i)) flipped.delete(i); else flipped.add(i);
+          amt.textContent = ctx.money(r.tx.amount, account.currency);
+          amt.classList.toggle('st-in', r.tx.amount > 0);
+          updateRecon();
+          updateBalance();
+        });
+        const sel = categorySelect(categories, r.tx.categoryId);
+        sel.addEventListener('change', () => { r.tx.categoryId = sel.value; picked.set(i, sel.value); });
+        list.append(h('div', { class: `st-tx ${r.parsed.confidence === 'low' ? 'low' : ''} ${r.duplicate ? 'dupe' : ''}` },
+          box,
+          h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ` · ${t('already imported')}` : ''}`)),
+          amt,
+          h('span', {}), sel, h('span', {}),
+        ));
+      });
+      wrap.append(list);
+
+      const save = h('button', { type: 'button' }, t('Save transactions'));
+      const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
+      save.addEventListener('click', async () => {
+        if (isNew && !newName.trim()) { window.alert(t('Enter a name.')); return; }
+        save.disabled = true;
+        const rows = p.rows.map((r, i) => ({ r, i })).filter(({ i }) => include(i));
+        const now = new Date().toISOString();
+        let file: StoredFileInput | undefined;
+        if (input.keepFile) {
+          try { file = await storedFile(input); } catch (e) { console.error(e); }
+        }
+        await saveImport(repo, {
+          batch: p.batch, transactions: rows.map(({ r }) => r.tx),
+          account: isNew ? { ...account, name: newName.trim() } : account, isNew, detected,
+          decision, applyBalance: balBox.checked && !balBox.hidden, file, today: todayLocal(), now,
+        });
+        if (picked.size) {
+          const m = await repo.manualIds();
+          for (const { r, i } of rows) if (picked.has(i)) m.add(r.tx.id);
+          await repo.setManualIds(m);
+        }
+        ctx.toast(isNew
+          ? tn(rows.length, 'Added “{account}” and saved {n} transaction', 'Added “{account}” and saved {n} transactions', { account: newName.trim() })
+          : tn(rows.length, 'Saved {n} transaction', 'Saved {n} transactions'));
+        resolve(true);
+      });
+      cancel.addEventListener('click', () => resolve(false));
+      wrap.append(h('div', { class: 'st-row' }, cancel, save));
+    };
+    draw();
   });
+}
+
+/** The original file(s) to keep: the PDF, or every photo of a paper statement (in page order). */
+async function storedFile(input: ReviewInput): Promise<StoredFileInput> {
+  const src = input.source;
+  if (src.kind === 'pdf') return { name: src.file.name, type: src.file.type || 'application/pdf', data: await src.file.arrayBuffer() };
+  const pages = await Promise.all(src.files.map(async (f) => ({ mimeType: f.type || 'image/jpeg', data: await f.arrayBuffer() })));
+  return { name: input.name, type: pages[0]!.mimeType, data: pages[0]!.data, pages: pages.slice(1) };
+}
+
+/** "Credit limit $5,000.00 · Minimum payment $35.00 · Due on day 10 · 24.99% APR" for a new card. */
+function cardExtras(ctx: AppContext, d: DetectedAccount, currency: string): string | null {
+  if (d.type !== 'credit_card') return null;
+  const parts = [
+    d.creditLimit !== undefined ? `${t('Credit limit')} ${ctx.money(d.creditLimit, currency)}` : null,
+    d.minPayment !== undefined ? `${t('Minimum payment')} ${ctx.money(d.minPayment, currency)}` : null,
+    d.dueDate ? t('Due on day {day}', { day: Number(d.dueDate.slice(8, 10)) }) : null,
+    d.apr !== undefined ? t('{rate}% APR', { rate: d.apr.toLocaleString(locale()) }) : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function patchLabels(p: Partial<Account>): string[] {
+  const out: string[] = [];
+  if (p.institution) out.push(t('Institution'));
+  if (p.last4) out.push(t('Last 4 digits'));
+  if (p.apr !== undefined) out.push(t('APR %'));
+  if (p.creditLimit !== undefined) out.push(t('Credit limit'));
+  if (p.minPayment !== undefined) out.push(t('Minimum payment'));
+  if (p.dueDay !== undefined) out.push(t('Payment due day of month'));
+  return out;
 }
 
 export function categorySelect(categories: Category[], value?: string): HTMLSelectElement {
@@ -276,18 +388,12 @@ async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Ac
   for (const b of batches) {
     const undo = h('button', { type: 'button' }, t('Undo'));
     undo.addEventListener('click', async () => {
-      if (!window.confirm(tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName }))) return;
-      const ids = (await repo.transactions()).filter((t) => t.importBatchId === b.id).map((t) => t.id);
-      await repo.deleteTransactions(ids);
-      await repo.deleteBatch(b.id);
-      const u = await repo.balanceUndo(b.id);
-      if (u) {
-        const acct = (await repo.accounts()).find((a) => a.id === u.accountId);
-        const back = acct ? undoBalance(acct, u) : null;
-        if (acct && back) await repo.putAccount({ ...acct, ...back, updatedAt: new Date().toISOString() });
-        await repo.setBalanceUndo(b.id, null);
-      }
-      ctx.toast(tn(ids.length, 'Removed {n} transaction', 'Removed {n} transactions'));
+      const acctName = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
+      let msg = tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName });
+      if (await undoRemovesAccount(repo, b)) msg += ` ${t('The account “{account}” added by this import will be removed too.', { account: acctName })}`;
+      if (!window.confirm(msg)) return;
+      const r = await undoImport(repo, b, new Date().toISOString());
+      ctx.toast(tn(r.removed, 'Removed {n} transaction', 'Removed {n} transactions'));
       refresh();
     });
     const acct = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');

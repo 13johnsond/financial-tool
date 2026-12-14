@@ -176,7 +176,9 @@ export const accountsView: FeatureModule = {
           h('button', { class: 'btn primary', onclick: () => accountForm(ctx, undefined, draw, settings.baseCurrency) }, t('+ Add'))),
         accounts.length === 0
           ? h('div', { class: 'empty' }, h('p', {}, t('Add your bank accounts, investments and credit cards.')),
-              h('p', { class: 'muted' }, t('Balances are typed in by you (or come from statements you import). The app never connects to your bank.')))
+              h('p', { class: 'muted' }, t('Balances are typed in by you (or come from statements you import). The app never connects to your bank.')),
+              h('button', { class: 'btn', onclick: () => ctx.go('import') }, t('Import a statement instead')),
+              h('p', { class: 'muted' }, t('Importing a statement adds its account for you.')))
           : null,
         ...GROUPS.map((g) => {
           const list = accounts.filter((a) => g.types.includes(a.type));

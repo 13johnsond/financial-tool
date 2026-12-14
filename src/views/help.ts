@@ -59,6 +59,7 @@ function topics(): Topic[] {
     {
       id: 'accounts',
       title: t('Add your accounts'),
+      intro: t('Importing a statement adds its account for you, so you can skip this and go straight to Import. Add accounts by hand for anything without statements.'),
       steps: [
         t('Open the Accounts tab and tap “+ Add”.'),
         t('Pick the type (checking, savings, credit card, investment, loan…), give it a name and choose its currency.'),
@@ -80,16 +81,16 @@ function topics(): Topic[] {
       link: { label: t('Open Income'), view: 'income' },
     },
     {
-      // Update these steps when accounts are created from statements.
       id: 'import',
       title: t('Import a bank or card statement'),
       intro: t('A PDF downloaded from your bank’s website or app works best. Scanned PDFs and photos of paper statements work too.'),
       steps: [
-        t('Go to More > Import and pick the account the statement belongs to.'),
+        t('Go to More > Import. You do not need to add the account first: the app finds it from the statement, or adds it.'),
         t('For a PDF, choose the file under “PDF statements”.'),
         t('For paper, go to “Photos or scans of a paper statement” and tap “Take a photo” (or “Choose photos”). Add one photo per page with “Add another page”, then tap “Read”.'),
         t('Check the review screen: a ✓ means every amount adds up to the statement’s balances, and highlighted rows were hard to read. Tap an amount to switch money in / out, untick anything you want to skip.'),
-        t('Tap “Save transactions”. You can also update the account balance to the statement’s closing balance.'),
+        t('At the top of the review screen, check the account: rename a new one, or pick a different account if it is wrong.'),
+        t('Tap “Save transactions”. A new account starts with the statement’s closing balance, and an existing one can be updated to it.'),
       ],
       points: [
         t('US, Spanish and Mexican statements are recognized automatically.'),
@@ -97,6 +98,7 @@ function topics(): Topic[] {
         t('The first scan takes a little longer while the app gets its scan reader ready (about 7 MB, once).'),
         t('Password-protected PDFs work: the app asks for the password.'),
         t('Transactions you already imported are marked, so nothing is counted twice.'),
+        t('A copy of each statement stays on your device under More > Statements, by account and month.'),
       ],
       note: t('Statements and photos are read on your device and never uploaded.'),
       link: { label: t('Open Import'), view: 'import' },

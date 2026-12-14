@@ -25,6 +25,14 @@
 @keyframes grow-x{from{transform:scaleX(0)}to{transform:none}}
 .st-card>.st-row>.st-amt{white-space:normal;min-width:0}
 .st-card>.st-row>span:first-child{min-width:0}
+.st-month{margin:12px 0 2px;font-weight:600;text-transform:none}
+.st-stmt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.st-stmt>div:first-child{min-width:0;overflow-wrap:anywhere;flex:1 1 200px}
+.st-actions{display:flex;flex-wrap:wrap;gap:6px}
+.st-wrap .st-link{background:none;border:0;color:var(--neg);padding:0 6px}
+.st-viewer{display:flex;flex-direction:column;gap:12px;padding-bottom:16px}
+.st-pdfpage{display:block;width:100%;height:auto;border-radius:6px;background:#fff;box-shadow:var(--card-shadow)}
+.st-card>label:not(.st-row){display:block;margin-top:10px}
 .st-wrap-row{flex-wrap:wrap;justify-content:flex-start}
 .st-pages{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .st-page{position:relative;margin:0;width:72px}

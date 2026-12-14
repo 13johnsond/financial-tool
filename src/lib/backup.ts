@@ -2,6 +2,7 @@ import { t } from './i18n';
 
 /** Backup files: plain JSON, or encrypted with a passphrase (AES-256-GCM, key from PBKDF2-SHA256). All local, via WebCrypto. */
 import type { BackupFile } from './db';
+import { b64, unb64 } from './base64';
 
 export interface EncryptedBackup {
   app: 'financial-tool';
@@ -17,19 +18,6 @@ export interface EncryptedBackup {
 const ITERATIONS = 600_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-
-function b64(buf: ArrayBuffer | Uint8Array): string {
-  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-function unb64(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 async function deriveKey(pass: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
@@ -59,8 +47,8 @@ export async function decryptBackup(e: EncryptedBackup, pass: string): Promise<u
 }
 
 /** Save a file. On iPhone the share sheet ("Save to Files") is the most reliable way, so try that first. */
-export async function saveFile(name: string, text: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const file = new File([text], name, { type: 'application/json' });
+export async function saveFile(name: string, content: string | Blob, type = 'application/json'): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const file = new File([content], name, { type });
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   const touch = matchMedia('(pointer: coarse)').matches;
   if (touch && nav.share && nav.canShare?.({ files: [file] })) {

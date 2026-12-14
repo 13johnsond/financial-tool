@@ -2,16 +2,20 @@
  * The slice of on-device storage (IndexedDB via lib/db.ts) that the import and budget screens use.
  */
 import type { DB } from '../../lib/db';
-import type { Account, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
+import type { Account, Category, CategoryRule, ID, ImportBatch, StatementFile, Transaction } from '../../lib/types';
 import { localDefaultCategories } from './categoryNames';
 import type { BalanceUndo } from './accountBalance';
 
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 const UNDO_KEY = 'importBudget.balanceUndo.';
+const KEEP_FILES_KEY = 'importBudget.keepFiles';
 
 export interface StatementsRepo {
   accounts(): Promise<Account[]>;
   putAccount(a: Account): Promise<void>;
+  /** Removes the account with its transactions, imports and stored statement files. */
+  deleteAccount(id: ID): Promise<void>;
+  baseCurrency(): Promise<string>;
   /** Old balance kept per import, so "Undo" can put it back. */
   balanceUndo(batchId: ID): Promise<BalanceUndo | undefined>;
   setBalanceUndo(batchId: ID, u: BalanceUndo | null): Promise<void>;
@@ -28,12 +32,24 @@ export interface StatementsRepo {
   /** Ids of transactions the user categorized by hand, so "apply to similar" leaves them alone. */
   manualIds(): Promise<Set<ID>>;
   setManualIds(ids: Set<ID>): Promise<void>;
+  /** Original statement files kept on the device (id = import batch id). */
+  statementFiles(): Promise<StatementFile[]>;
+  /** Ids of the imports whose original file is stored (cheap: does not load the files). */
+  statementFileIds(): Promise<Set<ID>>;
+  statementFile(id: ID): Promise<StatementFile | undefined>;
+  putStatementFile(f: StatementFile): Promise<void>;
+  deleteStatementFile(id: ID): Promise<void>;
+  /** Keep a copy of each imported statement on the device (default on). */
+  keepFiles(): Promise<boolean>;
+  setKeepFiles(on: boolean): Promise<void>;
 }
 
 export function repoFromDb(db: DB): StatementsRepo {
   return {
     accounts: () => db.all('accounts'),
     putAccount: (a) => db.put('accounts', a),
+    deleteAccount: (id) => db.deleteAccount(id),
+    baseCurrency: async () => (await db.settings()).baseCurrency,
     balanceUndo: async (id) => (await db.getSetting<BalanceUndo | null>(`${UNDO_KEY}${id}`, null)) ?? undefined,
     setBalanceUndo: async (id, u) => { if (u) await db.setSetting(`${UNDO_KEY}${id}`, u); else await db.delete('settings', `${UNDO_KEY}${id}`); },
     transactions: () => db.all('transactions'),
@@ -49,6 +65,13 @@ export function repoFromDb(db: DB): StatementsRepo {
     deleteBatch: (id) => db.delete('importBatches', id),
     manualIds: async () => new Set(await db.getSetting<string[]>(MANUAL_KEY, [])),
     setManualIds: (ids) => db.setSetting(MANUAL_KEY, [...ids]),
+    statementFiles: () => db.all('statementFiles'),
+    statementFileIds: async () => new Set(await db.keys('statementFiles')),
+    statementFile: (id) => db.get('statementFiles', id),
+    putStatementFile: (f) => db.put('statementFiles', f),
+    deleteStatementFile: (id) => db.delete('statementFiles', id),
+    keepFiles: () => db.getSetting<boolean>(KEEP_FILES_KEY, true),
+    setKeepFiles: (on) => db.setSetting(KEEP_FILES_KEY, on),
   };
 }
 
