@@ -176,6 +176,28 @@ test("occurrences: annual, once, end dates, semimonthly", () => {
   );
 });
 
+test("occurrences: twice a month on the user's own days", () => {
+  const feb = (payDays?: [number, number]) =>
+    occurrences({ amount: 1, frequency: "semimonthly", payDays }, parseDate("2027-02-01"), parseDate("2027-03-01"), parseDate("2027-02-01")).map(formatDay);
+  assert.deepEqual(feb([1, 15]), ["2027-02-01", "2027-02-15"]);
+  assert.deepEqual(feb([20, 5]), ["2027-02-05", "2027-02-20"]); // order does not matter
+  assert.deepEqual(feb([15, 30]), ["2027-02-15", "2027-02-28"]); // day 30 falls on Feb's last day
+  assert.deepEqual(feb([30, 31]), ["2027-02-28"]); // both land on the 28th: paid once, not twice
+  assert.deepEqual(feb(), ["2027-02-15", "2027-02-28"]); // default: 15th and last day
+  assert.throws(() => feb([0, 15]), RangeError);
+});
+
+test("forecast: weekly pay, Fridays from 2027-01-01", () => {
+  const r = forecast({
+    startMonth: "2027-01", months: 2,
+    accounts: [{ id: "chk", type: "checking", balance: 0 }],
+    incomes: [{ amount: 100000, frequency: "weekly", basis: "net", startDate: "2027-01-01" }],
+    expenses: [],
+  });
+  // January 2027 has five Fridays (1, 8, 15, 22, 29), February four.
+  assert.deepEqual(r.rows.map((x) => x.income), [500000, 400000]);
+});
+
 test("forecast: 3 months, net pay, rent, savings at 4% APY", () => {
   const r = forecast({
     startMonth: "2027-01", months: 3,
@@ -359,8 +381,12 @@ test("balance transfer: paying $250 leaves $650 when the intro rate ends", () =>
   assert.equal(r.transfer.months, 21);
 });
 
-test("balance transfer: minimum fee applies to small balances", () => {
-  assert.equal(balanceTransfer({ balance: 10000, currentApr: 20, feePercent: 3, promoMonths: 12, goToApr: 20, monthlyPayment: 5000 }).fee, 500);
+test("balance transfer: the minimum fee the user enters applies to small balances", () => {
+  const base = { balance: 10000, currentApr: 20, feePercent: 3, promoMonths: 12, goToApr: 20, monthlyPayment: 5000 };
+  assert.equal(balanceTransfer(base).fee, 300); // no minimum entered: 3% of $100
+  assert.equal(balanceTransfer({ ...base, minimumFee: 500 }).fee, 500); // $5 minimum wins
+  assert.equal(balanceTransfer({ ...base, minimumFee: 1000 }).fee, 1000);
+  assert.equal(balanceTransfer({ ...base, balance: 500000, minimumFee: 1000 }).fee, 15000); // 3% of $5,000 is more
 });
 
 test("savings goal: $10,000 in 24 months from $1,000 at 4.5% APY", () => {

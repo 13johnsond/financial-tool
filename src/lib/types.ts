@@ -71,6 +71,8 @@ export interface IncomeSource {
   frequency: IncomeFrequency;
   /** Whether `amount` is before tax (gross) or take-home (net). */
   basis: 'gross' | 'net';
+  /** Twice-a-month incomes only: the two paydays, 1-31 (31 = last day of the month). Missing = [15, 31]. */
+  payDays?: [number, number];
   /** Gross incomes only: estimated tax percent to get take-home pay. Missing = DEFAULT_TAX_PERCENT. */
   taxPercent?: number;
   currency: CurrencyCode;

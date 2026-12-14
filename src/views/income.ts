@@ -15,6 +15,27 @@ export const FREQ_LABELS: Record<IncomeFrequency, string> = {
   once: t('One time'),
 };
 
+export const DEFAULT_PAY_DAYS: [number, number] = [15, 31];
+
+/** What the Starts date means for each kind of pay. */
+const START_HINTS: Record<IncomeFrequency, string> = {
+  weekly: t('Starts: pick any recent payday. It sets the day of the week you are paid.'),
+  biweekly: t('Starts: pick any recent payday. It sets which weeks you are paid.'),
+  semimonthly: t('Starts and Ends are optional. Leave them empty for ongoing pay.'),
+  monthly: t('Starts: pick a payday. It sets the day of the month you are paid.'),
+  annual: t('Starts: the date you are paid each year.'),
+  once: t('Starts: the date you are paid.'),
+};
+
+const dayText = (d: number) => (d >= 31 ? t('last day') : String(d));
+
+/** "Twice a month (15 and last day)" etc. */
+export function freqText(i: Pick<IncomeSource, 'frequency' | 'payDays'>): string {
+  if (i.frequency !== 'semimonthly') return FREQ_LABELS[i.frequency];
+  const [a, b] = i.payDays ?? DEFAULT_PAY_DAYS;
+  return t('Twice a month ({first} and {second})', { first: dayText(a), second: dayText(b) });
+}
+
 function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved: () => void, defaultCurrency: string) {
   const i = existing;
   const name = h('input', { name: 'name', value: i?.name ?? '', placeholder: t('e.g. Salary, Side job'), autocomplete: 'off' });
@@ -27,6 +48,19 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   const syncBasis = () => { taxField.hidden = basis.value !== 'gross'; };
   basis.addEventListener('change', syncBasis);
   syncBasis();
+  const dayOptions: [string, string][] = [...Array.from({ length: 30 }, (_, k) => [String(k + 1), String(k + 1)] as [string, string]), ['31', t('Last day')]];
+  const [d1, d2] = i?.payDays ?? DEFAULT_PAY_DAYS;
+  const day1 = select('payDay1', dayOptions, String(d1));
+  const day2 = select('payDay2', dayOptions, String(d2));
+  const daysField = h('div', { class: 'row2', style: 'grid-template-columns:1fr 1fr' }, field(t('First payday'), day1), field(t('Second payday'), day2));
+  const startHint = h('small', { class: 'hint' });
+  const syncFreq = () => {
+    const f = freq.value as IncomeFrequency;
+    daysField.hidden = f !== 'semimonthly';
+    startHint.textContent = START_HINTS[f];
+  };
+  freq.addEventListener('change', syncFreq);
+  syncFreq();
   const cur = select('currency', CURRENCIES.map((c) => [c, c]), i?.currency ?? defaultCurrency);
   const acct = select('account', [['', t('Not set')]], i?.depositAccountId ?? '');
   const start = h('input', { name: 'start', type: 'date', value: i?.startDate ?? '' });
@@ -39,10 +73,10 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   const form = h('form', { class: 'form', novalidate: true },
     field(t('Name'), name),
     h('div', { class: 'row2' }, field(t('Amount each time'), amount), field(t('Currency'), cur)),
-    field(t('How often'), freq), field(t('Amount is'), basis, t('Take-home pay (what lands in your bank) is easiest and most accurate. No tax math needed.')),
+    field(t('How often'), freq), daysField, field(t('Amount is'), basis, t('Take-home pay (what lands in your bank) is easiest and most accurate. No tax math needed.')),
     taxField,
     field(t('Paid into'), acct),
-    h('div', { class: 'row2' }, field(t('Starts'), start), field(t('Ends'), end)),
+    h('div', { class: 'row2' }, field(t('Starts'), start), field(t('Ends'), end)), startHint,
     err,
     h('div', { class: 'actions' },
       i ? h('button', { type: 'button', class: 'btn danger-outline', onclick: async () => {
@@ -60,12 +94,15 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
     const isGross = basis.value === 'gross';
     const taxPct = isGross ? (tax.value.trim() ? parsePercent(tax.value) : DEFAULT_TAX_PERCENT) : undefined;
     if (isGross && (taxPct === null || taxPct! < 0 || taxPct! >= 100)) problems.push(t('Enter the tax as a percent from 0 to 99, e.g. 25'));
+    const semi = freq.value === 'semimonthly';
+    const payDays: [number, number] = [Number(day1.value), Number(day2.value)].sort((x, y) => x - y) as [number, number];
+    if (semi && payDays[0] === payDays[1]) problems.push(t('Pick two different paydays.'));
     if (start.value && end.value && end.value < start.value) problems.push(t('End date is before start date.'));
     if (problems.length) { err.textContent = problems.join(' '); return; }
     const now = nowISO();
     await ctx.db.put('incomes', {
       id: i?.id ?? newId(), name: name.value.trim(), amount: amt!, frequency: freq.value as IncomeFrequency,
-      basis: basis.value as 'net' | 'gross', taxPercent: isGross ? taxPct! : undefined, currency: cur.value, depositAccountId: acct.value || undefined,
+      basis: basis.value as 'net' | 'gross', taxPercent: isGross ? taxPct! : undefined, payDays: semi ? payDays : undefined, currency: cur.value, depositAccountId: acct.value || undefined,
       startDate: start.value || undefined, endDate: end.value || undefined, createdAt: i?.createdAt ?? now, updatedAt: now,
     });
     s.close();
@@ -106,7 +143,7 @@ export const incomeView: FeatureModule = {
               inBase.length < list.length ? h('small', { class: 'muted' }, tn(list.length - inBase.length, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
         list.length ? h('section', { class: 'card' }, h('ul', { class: 'list' }, list.map((i) =>
           h('li', {}, h('button', { class: 'row', onclick: () => incomeForm(ctx, i, draw, settings.baseCurrency) },
-            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${FREQ_LABELS[i.frequency]} · ${i.basis === 'net' ? t('take-home') : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) })}`)),
+            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${freqText(i)} · ${i.basis === 'net' ? t('take-home') : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) })}`)),
             h('span', { class: 'amount pos' }, ctx.money(i.amount, i.currency))))))) : null,
       );
     };
