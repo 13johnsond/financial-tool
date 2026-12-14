@@ -15,6 +15,7 @@ import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
 import { detectInstitution, detectLast4, matchAccount, newAccountFromStatement, suggestAccountName, type DetectedAccount } from './detectAccount';
 import type { ReviewInput } from './importView';
 import { isCashHolding, parseInvestment } from './parseInvestment';
+import { documentScores } from './documentType';
 import type { StatementsRepo } from './repo';
 import { NEW, showLayoutCheck, type ReviewResult } from './reviewShared';
 import { saveImport } from './saveImport';
@@ -34,6 +35,8 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
   let userTouchedBal = false;
   /** The account value was not found on the statement, so the user types it. */
   const typed = inv.closingValue === undefined;
+  /** What the reader found, before anything typed (for the layout check). */
+  const read0 = { ...inv };
   let balTicked = false;
 
   return new Promise((resolve) => {
@@ -189,7 +192,11 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));
-      check.addEventListener('click', () => showLayoutCheck(input.lines, input.parsed));
+      check.addEventListener('click', () => showLayoutCheck(input.lines, input.parsed, [
+        `document=investment auto=${input.autoType} ${documentScores(input.lines)}`,
+        `value start=${read0.openingValue ? 'found' : '-'} end=${read0.closingValue ? (typed ? 'typed' : 'found') : '-'} holdings=${inv.holdings.length} holdingsCheck=${inv.check ? (inv.check.ok ? 'match' : 'differ') : '?'}`,
+        `contributions=${read0.contributions !== undefined ? 'found' : '-'} dividends=${read0.dividends !== undefined ? 'found' : '-'} fees=${read0.fees !== undefined ? 'found' : '-'} change=${read0.marketChange !== undefined ? 'found' : '-'}`,
+      ]));
       wrap.append(check);
     };
     draw();

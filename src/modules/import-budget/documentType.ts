@@ -16,7 +16,8 @@ const INVESTMENT: RegExp[] = [
   /market value/, /total (account|portfolio) value/, /(beginning|ending|opening|closing) (account |portfolio |market |total )?value/,
   /\bholdings\b/, /cost basis/, /unrealized (gain|loss)/, /\bshares\b/, /\bquantity\b/, /brokerage/,
   /\b401 ?\(?k\)?|\b403 ?\(?b\)?|\b(roth |traditional |rollover |sep[ -])?ira\b/, /\bvested\b/, /change in (market |investment |account )?value/,
-  /asset allocation/, /employ(ee|er) contributions?|participant (id|statement|account)/, /unit price|share price|\bnav\b/,
+  /asset allocation/, /portfolio value|portfolio summary|your portfolio/, /\bsipc\b|\bfinra\b|securities (llc|inc|corp)|member nyse/, /self-directed|investment account|brokerage account|investing account/,
+  /\bequities\b|\bstocks\b|exchange traded funds?|\betfs?\b|mutual funds?|fixed income/, /\bsweep\b|money market fund/, /estimated annual income|\byield\b/, /\bsecurities\b/, /employ(ee|er) contributions?|participant (id|statement|account)/, /unit price|share price|\bnav\b/,
   /investment (gain|loss|earnings|return)|market (gain|loss)/, /(retirement|savings|pension) plan\b/, /dividends? (received|reinvested|paid)|\bdividends\b/, /capital gains?/, /\bsymbol\b|\bticker\b/, /\bcusip\b/,
   // Spain
   /valor de mercado/, /valor (de la |total de la )?cartera/, /cartera de (valores|inversion)/, /posicion(es)? (global|de valores)/,
@@ -58,7 +59,16 @@ export function detectDocumentType(lines: TextLine[], parsedKind: StatementKind,
   const scores = { investment: count(all, INVESTMENT), income: count(all, INCOME) };
   const need = reconciled ? 5 : 3;
   let type: DocumentType = parsedKind === 'credit-card' ? 'credit-card' : 'bank';
+  // "Portfolio Value" or a broker's SIPC/FINRA notice settles it with one more hint: banks never print these.
+  const strongInvest = /portfolio value|\bsipc\b|\bfinra\b/.test(all);
   if (scores.income >= need && scores.income > scores.investment) type = 'income';
+  else if (strongInvest && scores.investment >= 2 && scores.investment > scores.income) type = 'investment';
   else if (scores.investment >= need && scores.investment > scores.income) type = 'investment';
   return { type, scores };
+}
+
+/** "investmentScore=4 incomeScore=1" for the layout check. */
+export function documentScores(lines: TextLine[]): string {
+  const all = fold(lines.map((l) => l.text).join('\n'));
+  return `investmentScore=${count(all, INVESTMENT)} incomeScore=${count(all, INCOME)}`;
 }

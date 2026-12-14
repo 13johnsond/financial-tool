@@ -13,8 +13,8 @@ export const NEW = '__new__';
 export type ReviewResult = boolean | { switchTo: DocumentType };
 
 /** Shows the masked layout check and lets the user copy it. Nothing is sent anywhere by the app. */
-export function showLayoutCheck(lines: TextLine[], parsed: ParsedStatement): void {
-  const text = layoutReport(lines, parsed);
+export function showLayoutCheck(lines: TextLine[], parsed: ParsedStatement, extra: string[] = []): void {
+  const text = layoutReport(lines, parsed, extra);
   const area = h('textarea', { readonly: true, rows: 14, class: 'st-report' }, text);
   const copy = h('button', { type: 'button', class: 'btn primary' }, t('Copy'));
   copy.addEventListener('click', async () => {

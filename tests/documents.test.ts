@@ -111,6 +111,27 @@ describe('investment statements', () => {
     assert.equal(p.check?.ok, true);
   });
 
+  it('few investment words, and "Portfolio Value" with its amounts on the next line', async () => {
+    const l = await doc('us_selfdirected.pdf');
+    assert.equal(typeOf(l), 'investment');
+    const p = parseInvestment(l);
+    assert.deepEqual([p.openingValue, p.closingValue], [2010000, 2104055]);
+  });
+
+  it('"Portfolio Value" in a sentence, or with its column headings on the label line', () => {
+    const cellsLine = (cells: [number, string][], y: number): TextLine => ({ page: 1, y, cells: cells.map(([x, text]) => ({ x, text })), text: cells.map((c) => c[1]).join('  ') });
+    let p = parseInvestment(lines('Statement period 11/01/2026 - 11/30/2026', 'Your Portfolio Value as of 11/30/2026: $3,210.00'));
+    assert.equal(p.closingValue, 321000);
+    p = parseInvestment([
+      cellsLine([[40, 'Portfolio Value'], [300, 'This Month'], [420, 'Last Month']], 700),
+      cellsLine([[300, '$8,000.00'], [420, '$7,500.00']], 688),
+    ]);
+    assert.deepEqual([p.openingValue, p.closingValue], [750000, 800000]);
+    // "Ending Account Value" is still read as the ending value, not as a "Portfolio Value" line.
+    p = parseInvestment(lines('Beginning Account Value $1,000.00', 'Ending Account Value $1,100.00'));
+    assert.deepEqual([p.openingValue, p.closingValue], [100000, 110000]);
+  });
+
   it('"Portfolio Value" without headings, with dates, or in Spanish', () => {
     const cellsLine = (cells: [number, string][], y: number): TextLine => ({ page: 1, y, cells: cells.map(([x, text]) => ({ x, text })), text: cells.map((c) => c[1]).join('  ') });
     // Two dated lines: the later one is the balance.

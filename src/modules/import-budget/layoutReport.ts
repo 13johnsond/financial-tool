@@ -17,6 +17,10 @@ minimum due past late warning access line available limit rewards points
 merchant name transaction transactions description amount details reference posted posting
 deposits deposit withdrawals withdrawal checks check paid other additions subtractions electronic atm card
 continued page and thank you autopay automatic mobile online web
+portfolio market value values holdings holding position positions quantity shares units price cost basis
+unrealized gain gains loss losses dividend dividends contributions contribution distributions equities stocks
+etf etfs exchange traded fund funds mutual fixed income bonds sweep money prior current this last month quarter
+change investment investments securities symbol yield estimated asset allocation net gross pay earnings deductions taxes tax
 saldo anterior final actual nuevo fecha concepto importe movimientos movimiento cargos cargo abonos abono
 pagos pago compras compra comisiones comision intereses periodo tarjeta cuenta
 limite minimo disponible corte vencimiento liquidacion operacion valor descripcion retiros depositos
@@ -43,7 +47,8 @@ function maskWord(w: string): string {
   return '…';
 }
 
-export function layoutReport(lines: TextLine[], parsed: ParsedStatement): string {
+/** extra: more summary lines (already free of personal data), e.g. how an investment statement was read. */
+export function layoutReport(lines: TextLine[], parsed: ParsedStatement, extra: string[] = []): string {
   const byLine = new Map<string, string>();
   for (const t of parsed.transactions) byLine.set(`${t.page}|${t.rawLine}`, `${t.amount < 0 ? 'OUT' : 'IN'} (${t.signBasis})`);
   const r = parsed.reconciliation;
@@ -52,6 +57,7 @@ export function layoutReport(lines: TextLine[], parsed: ParsedStatement): string
     `kind=${parsed.kind} region=${parsed.region} currency=${parsed.currency ?? '?'} dates=${parsed.format.dateOrder} decimal=${parsed.format.decimal}`,
     `period=${parsed.periodStart ? 'start' : '-'}/${parsed.periodEnd ? 'end' : '-'} balances=${r ? 'found' : 'not found'} totals=${r ? (r.ok ? 'match' : 'do not match') : '?'}`,
     `transactions=${parsed.transactions.length} out=${parsed.transactions.filter((t) => t.amount < 0).length} in=${parsed.transactions.filter((t) => t.amount > 0).length}`,
+    ...extra,
     '',
   ];
   const body: string[] = [];
