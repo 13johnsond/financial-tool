@@ -299,8 +299,15 @@ export function detectFormat(lines: TextLine[]): { format: NumberFormat; region:
   return { format: { dateOrder, decimal }, region, currency };
 }
 
+// Only card statements print these (banks never ask for a minimum payment). Two or more settle it,
+// however many times the statement also mentions checking or savings (Chase card statements do).
+const CARD_ONLY = [/minimum payment/, /payment due date/, /payments and other credits/, /credit access line/, /cash access line/,
+  /available credit/, /credit limit/, /annual percentage rate/, /late payment warning/, /pago minimo/, /fecha limite de pago/,
+  /limite de credito/, /credito disponible/, /pago para no generar intereses/];
+
 function detectKind(lines: TextLine[]): StatementKind {
   const all = fold(lines.map((l) => l.text).join('\n'));
+  if (CARD_ONLY.filter((re) => re.test(all)).length >= 2) return 'credit-card';
   const card = (all.match(/credit limit|minimum payment|payment due date|new balance|available credit|cash advance|limite de credito|pago minimo|fecha limite de pago|credito disponible|tarjeta de credito|pago para no generar intereses/g) ?? []).length;
   const bank = (all.match(/checking|savings|beginning balance|ending balance|available balance|routing|cuenta corriente|cuenta de cheques|cuenta de ahorros?|cuenta nomina|saldo inicial|saldo medio|saldo promedio|\biban\b|\bclabe\b/g) ?? []).length;
   if (card === 0 && bank === 0) {
@@ -390,9 +397,9 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
   let cardMinusSeen = false;
 
   for (const line of lines) {
-    const text = line.text.trim();
+    let text = line.text.trim();
     if (!text) continue;
-    const folded = fold(text);
+    let folded = fold(text);
 
     // Opening/closing balances (may appear anywhere, often in a summary box).
     const strippedFolded = folded.replace(LEADING_DATE, '').trim();
@@ -412,6 +419,14 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
     if (cols) { columns = cols; prev = null; continue; }
     const sec = sectionDirection(text, dec);
     if (sec) { section = sec; prev = null; continue; }
+    // A heading printed on the same line as the first transaction under it: "PURCHASE  11/16  STORE  45.90".
+    const glued = folded.match(/^([a-z][a-z ,&/-]{2,60}?)\s+(?=\d{1,2}[/.-]\d{1,2}\b)/);
+    const gluedSec = glued ? sectionDirection(glued[1]!, dec) : null;
+    if (gluedSec) {
+      section = gluedSec;
+      text = text.slice(glued![0].length);
+      folded = folded.slice(glued![0].length);
+    }
 
     const dm = folded.match(LEADING_DATE);
     const { rest, amounts } = splitTrailingAmounts(text, dec);
