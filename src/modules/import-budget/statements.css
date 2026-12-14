@@ -41,3 +41,5 @@
 .st-wrap .st-page-x{position:absolute;top:-8px;right:-8px;min-height:28px;width:28px;padding:0;border-radius:50%;line-height:1}
 .st-wrap .st-primary{background:var(--accent);color:var(--accent-text);border-color:transparent;box-shadow:var(--glow)}
 .st-cat-edit{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}.st-cat-edit>:first-child{grid-column:1/-1;width:100%}.st-cat-edit>*{min-width:0}
+.st-wrap .st-linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;font-weight:500;align-self:center}
+.st-report{width:100%;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}

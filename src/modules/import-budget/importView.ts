@@ -16,10 +16,12 @@ import { flagUncertainRows } from './ocr/ocrLines';
 import { isImageFile, photoPicker } from './ocr/photoPicker';
 import { PdfHasNoTextError } from './extractText';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
-import { h } from '../../lib/dom';
+import { h, sheet } from '../../lib/dom';
+import { layoutReport } from './layoutReport';
 import { newId, todayLocal } from '../../lib/id';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
+import { suggestRuleText } from './categorize';
 import { CURRENCIES } from '../../lib/currencies';
 import './statements.css';
 
@@ -169,12 +171,14 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
   const flipped = new Set<number>();
   const picked = new Map<number, string>();
   const included = new Map<number, boolean>();
+  /** Merchant text -> category the user picked, saved as rules for future imports. */
+  const learned = new Map<string, string>();
 
   return new Promise((resolve) => {
     const draw = () => {
       const isNew = targetId === NEW;
       const account = isNew ? { ...fresh, name: newName } : accounts.find((a) => a.id === targetId)!;
-      const p: ImportPreview = buildImport({ parsed: input.parsed, accountId: account.id, fileName: input.name, existing, rules, categories, newId });
+      const p: ImportPreview = buildImport({ parsed: input.parsed, accountId: account.id, fileName: input.name, existing, rules, categories, newId, accountType: account.type });
       p.rows.forEach((r, i) => {
         if (flipped.has(i)) r.tx.amount = -r.tx.amount;
         const c = picked.get(i);
@@ -312,6 +316,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       };
       updateTotals();
       list.append(totals, flipAll);
+      const selects: HTMLSelectElement[] = [];
       p.rows.forEach((r, i) => {
         const box = h('input', { type: 'checkbox', checked: include(i), 'aria-label': t('Include') });
         box.addEventListener('change', () => included.set(i, box.checked));
@@ -326,7 +331,24 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
           updateTotals();
         });
         const sel = categorySelect(categories, r.tx.categoryId);
-        sel.addEventListener('change', () => { r.tx.categoryId = sel.value; picked.set(i, sel.value); });
+        selects[i] = sel;
+        sel.addEventListener('change', () => {
+          r.tx.categoryId = sel.value;
+          picked.set(i, sel.value);
+          // Learn: the same merchant elsewhere on this statement (not picked by hand) moves too,
+          // and future imports remember it.
+          const key = suggestRuleText(r.tx.description);
+          if (!key) return;
+          learned.set(key, sel.value);
+          let moved = 0;
+          p.rows.forEach((o, j) => {
+            if (j === i || picked.has(j) || suggestRuleText(o.tx.description) !== key) return;
+            o.tx.categoryId = sel.value; picked.set(j, sel.value); selects[j]!.value = sel.value; moved++;
+          });
+          ctx.toast(moved
+            ? t('Similar rows moved too: {n}. “{text}” will be remembered.', { n: moved, text: key })
+            : t('Will remember “{text}” next time', { text: key }));
+        });
         list.append(h('div', { class: `st-tx ${r.parsed.confidence === 'low' ? 'low' : ''} ${r.duplicate ? 'dupe' : ''}` },
           box,
           h('div', { class: 'desc' }, h('div', {}, r.tx.description), h('div', { class: 'st-muted' }, `${r.tx.date}${r.duplicate ? ` · ${t('already imported')}` : ''}`)),
@@ -352,6 +374,13 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
           account: isNew ? { ...account, name: newName.trim() } : account, isNew, detected,
           decision, applyBalance: balBox.checked && !balBox.hidden, file, today: todayLocal(), now,
         });
+        if (learned.size) {
+          const existingRules = await repo.rules();
+          for (const [match, categoryId] of learned) {
+            const old = existingRules.find((x) => x.match.toLowerCase().trim() === match);
+            await repo.putRule(old ? { ...old, categoryId } : { id: newId(), match, categoryId });
+          }
+        }
         if (picked.size) {
           const m = await repo.manualIds();
           for (const { r, i } of rows) if (picked.has(i)) m.add(r.tx.id);
@@ -364,9 +393,26 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       });
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
+      const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));
+      check.addEventListener('click', () => showLayoutCheck(input));
+      wrap.append(check);
     };
     draw();
   });
+}
+
+/** Shows the masked layout check and lets the user copy it. Nothing is sent anywhere by the app. */
+function showLayoutCheck(input: ReviewInput): void {
+  const text = layoutReport(input.lines, input.parsed);
+  const area = h('textarea', { readonly: true, rows: 14, class: 'st-report' }, text);
+  const copy = h('button', { type: 'button', class: 'btn primary' }, t('Copy'));
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); copy.textContent = t('Copied'); }
+    catch { area.select(); }
+  });
+  sheet(t('Layout check'), h('div', { class: 'form' },
+    h('p', { class: 'muted' }, t('This shows how the statement is laid out and how each line was read. Names, numbers, dates and amounts are replaced with placeholders. Read it first, then share it if you are comfortable.')),
+    area, copy));
 }
 
 /** The original file(s) to keep: the PDF, or every photo of a paper statement (in page order). */

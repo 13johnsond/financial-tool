@@ -9,6 +9,7 @@ import { categorize, normalizeMerchant, recategorize, suggestRuleText, DEFAULT_C
 import { buildImport } from '../src/modules/import-budget/importStatement.ts';
 import { summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
 import type { Category, CategoryRule, Transaction } from '../src/lib/types.ts';
+import { layoutReport } from '../src/modules/import-budget/layoutReport.ts';
 import { migrateCategories } from '../src/modules/import-budget/categoryMigration.ts';
 import { ensureCategories, repoFromDb } from '../src/modules/import-budget/repo.ts';
 import { DB } from '../src/lib/db.ts';
@@ -479,5 +480,78 @@ describe('moving saved categories to the new list', () => {
     await repo.putCategories([{ ...after.find((c) => c.id === 'cat-rent')!, name: 'Rent / Mortgage' }]);
     expect((await ensureCategories(repo)).find((c) => c.id === 'cat-rent')?.name).toBe('Rent / Mortgage'); // not migrated twice
     db.close();
+  });
+});
+
+describe('Chase card statement, harder cases', () => {
+  const chase = (activity: string[]) => lines(
+    'Manage your account online: Chase.com/cardhelp',
+    'Pay from your Chase checking or savings account. Open a Chase savings account. Checking offers. Savings rates.',
+    'ACCOUNT SUMMARY',
+    'Previous Balance $1,000.00',
+    'Payment, Credits -$500.00',
+    'Purchases +$130.50',
+    'New Balance $630.50',
+    'Opening/Closing Date 11/15/26 - 12/14/26',
+    'Credit Access Line $10,000',
+    'Available Credit $9,369',
+    'Payment Due Date: 01/10/27',
+    'Minimum Payment Due: $40.00',
+    'ACCOUNT ACTIVITY',
+    ...activity,
+    '2026 Totals Year-to-Date',
+    'Total fees charged in 2026 $0.00',
+    'Total interest charged in 2026 $0.00',
+  );
+  const check = (p: ReturnType<typeof parseStatement>) => {
+    expect(p.kind).toBe('credit-card');
+    const by = Object.fromEntries(p.transactions.map((t) => [t.description, t.amount]));
+    expect(by['Payment Thank You-Mobile']).toBe(50000);
+    expect(by['MERCADONA VALENCIA']).toBe(-4590);
+    expect(by['UBER *TRIP HELP.UBER.COM']).toBe(-1250);
+    expect(p.reconciliation?.ok).toBe(true);
+  };
+  it('reads it as a card even when it talks about checking and savings', () => {
+    check(parseStatement(chase([
+      'PAYMENTS AND OTHER CREDITS', '11/20  Payment Thank You-Mobile  -500.00',
+      'PURCHASE', '11/16  MERCADONA VALENCIA  45.90', '11/18  RENFE MADRID  36.60', '11/22  UBER *TRIP HELP.UBER.COM  12.50', '12/01  AMAZON.COM  35.50',
+    ])));
+  });
+  it('a heading on the same line as the first purchase still switches to purchases', () => {
+    check(parseStatement(chase([
+      'PAYMENTS AND OTHER CREDITS', '11/20  Payment Thank You-Mobile  -500.00',
+      'PURCHASE  11/16  MERCADONA VALENCIA  45.90', '11/18  RENFE MADRID  36.60', '11/22  UBER *TRIP HELP.UBER.COM  12.50', '12/01  AMAZON.COM  35.50',
+    ])));
+  });
+  it('nothing on a card statement is income', () => {
+    const p = parseStatement(chase(['PAYMENTS AND OTHER CREDITS', '11/20  Payment Thank You-Mobile  -500.00', '11/21  SOME SHOP REVERSAL  -10.00', 'PURCHASE', '11/16  MERCADONA VALENCIA  140.50']));
+    const pv = buildImport({ parsed: p, accountId: 'a', fileName: 'f', existing: [], rules: [], categories: cats, newId, accountType: 'credit_card' });
+    expect(pv.rows.map((r) => r.tx.categoryId)).toEqual(['cat-card-payment', 'cat-card-payment', 'cat-groceries']);
+  });
+});
+
+describe('merchant keywords', () => {
+  it('knows common US and Spanish merchants', () => {
+    const c = (d: string) => categorize(d, -100, []).categoryId;
+    const want: [string, string][] = [
+      ['CHIPOTLE 1234 NEW YORK NY', 'cat-dining'], ['SQ *BLUE BOTTLE COFFEE', 'cat-dining'], ['GLOVO*PEDIDO', 'cat-dining'], ['100 MONTADITOS MADRID', 'cat-dining'],
+      ['MERCADONA VALENCIA', 'cat-groceries'], ['SUPERMERCADOS DIA', 'cat-groceries'], ['INSTACART', 'cat-groceries'],
+      ['RENFE VIAJEROS', 'cat-transport'], ['CABIFY', 'cat-transport'], ['WAWA 812', 'cat-transport'], ['EMT VALENCIA', 'cat-transport'],
+      ['ZARA ESPANA', 'cat-shopping'], ['NORDSTROM #345', 'cat-shopping'], ['AMAZON MKTPL*AB12', 'cat-shopping'],
+      ['IBERDROLA CLIENTES', 'cat-utilities'], ['VUELING AIRLINES', 'cat-travel'], ['AIRBNB * HMXYZ', 'cat-travel'],
+      ['SANITAS SEGUROS', 'cat-insurance'], ['BASIC-FIT SPAIN', 'cat-health'], ['FARMACIA LOPEZ', 'cat-health'],
+      ['CINESA DIAGONAL', 'cat-entertainment'], ['ADOBE *CREATIVE CLD', 'cat-subscriptions'], ['FOREIGN TRANSACTION FEE', 'cat-fees'],
+    ];
+    expect(want.filter(([d, cat]) => c(d) !== cat).map(([d]) => `${d} -> ${c(d)}`)).toEqual([]);
+  });
+});
+
+describe('layout check', () => {
+  it('masks names, numbers, dates and amounts but keeps headings and how lines were read', () => {
+    const l = lines('Previous Balance $1,000.00', 'New Balance $954.10', 'PAYMENTS AND OTHER CREDITS', '11/20  Payment Thank You  -500.00', 'PURCHASE', '11/16  MERCADONA VALENCIA 4421  45.90');
+    const r = layoutReport(l, parseStatement(l));
+    expect(r).toMatch(/PAYMENTS AND OTHER CREDITS/);
+    expect(r).toMatch(/\[date\] \| …[^|\n]*\| \[amount\]   => OUT \(section\)/);
+    for (const secret of ['MERCADONA', 'VALENCIA', '4421', '45.90', '1,000.00', '11/16', '954']) assert.ok(!r.includes(secret), secret);
   });
 });
