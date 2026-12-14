@@ -4,10 +4,12 @@
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
-import { reversedCardImports, spendingByCurrency, startMonth, switchedImport, type ReversedImport } from './budgetChecks';
+import { repeatedImports, reversedCardImports, spendingByCurrency, startMonth, switchedImport, type RepeatImport, type ReversedImport } from './budgetChecks';
+import { undoImport } from './saveImport';
 import { summarizeMonth, suggestBudgets, type CategoryLine, type MonthSummary } from './budgetSummary';
-import { normalizeMerchant, recategorize, suggestRuleText, UNCATEGORIZED_ID } from './categorize';
-import { categorySelect } from './importView';
+import { UNCATEGORIZED_ID } from './categorize';
+import { txList } from './txList';
+import { openTransactions } from './transactionsView';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
 import { centsToInput, parseMoney } from '../../lib/money';
 import { h } from '../../lib/dom';
@@ -41,11 +43,14 @@ export const budgetModule: FeatureModule = {
       if (!state.month) state.month = startMonth(transactions, todayLocal());
       const cur = state.currency;
       const cx: AppContext = { ...ctx, money: (c, currency) => ctx.money(c, currency ?? cur) };
+      const repeated = repeatedImports(batches, accounts);
       const cats = cur === base ? categories : categories.map((c) => ({ ...c, monthlyBudget: 0 }));
       root.replaceChildren(state.editing
         ? editBudgets(cx, repo, categories, allTx.filter((t) => (curOf.get(t.accountId) ?? base) === base), () => { state.editing = false; void draw(); })
         : view(cx, repo, state, transactions, cats, draw, { currencies, base }, {
-            reversed: reversedCardImports(batches, accounts, allTx, categories),
+            repeated,
+            // An older import that is a repeat is dealt with by removing it, not by switching it.
+            reversed: reversedCardImports(batches, accounts, allTx, categories).filter((r) => !repeated.some((x) => x.older.id === r.batch.id)),
             otherCurrencies: [...spendingByCurrency(allTx, (id) => curOf.get(id) ?? base, categories, state.month)].filter(([c]) => c !== state.currency),
             allTx,
           }));
@@ -54,6 +59,23 @@ export const budgetModule: FeatureModule = {
   },
 };
 
+
+/** The same statement imported twice: offer to remove the older import (its transactions only). */
+function repeatedCard(ctx: AppContext, repo: StatementsRepo, r: RepeatImport, redraw: () => Promise<void>): HTMLElement {
+  const fix = h('button', { type: 'button' }, t('Remove the older import'));
+  fix.addEventListener('click', async () => {
+    if (!window.confirm(tn(r.older.transactionCount, 'Remove the {n} transaction from the older import? The newer import stays.', 'Remove the {n} transactions from the older import? The newer import stays.'))) return;
+    fix.disabled = true;
+    const res = await undoImport(repo, r.older, new Date().toISOString());
+    ctx.toast(tn(res.removed, 'Removed {n} transaction', 'Removed {n} transactions'));
+    await redraw();
+  });
+  return h('div', { class: 'st-card st-notice' },
+    h('p', {}, t('“{account}” has two imports of the same dates ({start} to {end}, imported {first} and {second}). Their transactions are counted twice, or cancel each other out if the first one was read wrong.', {
+      account: r.account.name, start: r.newer.periodStart ?? '?', end: r.newer.periodEnd ?? '?', first: r.older.importedAt.slice(0, 10), second: r.newer.importedAt.slice(0, 10),
+    })),
+    fix);
+}
 
 /** A card statement saved with purchases as money in: they are missing from spending until switched. */
 function reversedCard(ctx: AppContext, repo: StatementsRepo, r: ReversedImport, allTx: Transaction[], redraw: () => Promise<void>): HTMLElement {
@@ -92,7 +114,7 @@ function view(
   state: { month: string; open: string | null; editing: boolean; currency: string; mode: 'month' | 'year'; period: string },
   transactions: Transaction[], categories: Category[], redraw: () => Promise<void>,
   cur: { currencies: string[]; base: string },
-  checks: { reversed: ReversedImport[]; otherCurrencies: [string, number][]; allTx: Transaction[] },
+  checks: { repeated: RepeatImport[]; reversed: ReversedImport[]; otherCurrencies: [string, number][]; allTx: Transaction[] },
 ): HTMLElement {
   const s = summarizeMonth({ month: state.month, transactions, categories, today: todayLocal(), uncategorizedId: UNCATEGORIZED_ID });
   const wrap = h('div', { class: 'st-wrap' });
@@ -113,14 +135,18 @@ function view(
   }
   const imp = h('button', { type: 'button' }, t('Import statement'));
   imp.addEventListener('click', () => ctx.go('import'));
+  const txBtn = h('button', { type: 'button' }, t('All transactions'));
+  txBtn.addEventListener('click', () => openTransactions(ctx, { period: state.mode === 'year' ? undefined : state.month }));
+  // Same statement imported twice: shown in both views, since it changes every total.
+  for (const r of checks.repeated) wrap.append(repeatedCard(ctx, repo, r, redraw));
   if (transactions.length) wrap.append(modeSwitch(state.mode, (m) => { state.mode = m; state.open = null; void redraw(); }));
   if (state.mode === 'year' && transactions.length) {
-    wrap.append(h('div', { class: 'st-row' }, edit, imp));
+    wrap.append(h('div', { class: 'st-row' }, edit, imp, txBtn));
     wrap.append(...yearView(ctx, state, state.month, transactions, categories, () => void redraw(),
       (m) => { state.month = m; state.mode = 'month'; void redraw(); }));
     return wrap;
   }
-  wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp));
+  wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp, txBtn));
   for (const r of checks.reversed) wrap.append(reversedCard(ctx, repo, r, checks.allTx, redraw));
   if (checks.otherCurrencies.length) {
     const note = h('p', { class: 'st-warn' }, t('Also spent this month, not included here: {list}. Pick the currency above to see it.', {
@@ -239,47 +265,6 @@ function categoryRow(ctx: AppContext, l: CategoryLine, onClick: () => void): HTM
     h('div', { class: `st-bar ${l.status}` }, fill));
   btn.addEventListener('click', onClick);
   return btn;
-}
-
-/** Transactions with a category picker. Changing one offers to move similar ones and remember. */
-function txList(ctx: AppContext, repo: StatementsRepo, shown: Transaction[], all: Transaction[], categories: Category[], redraw: () => Promise<void>): HTMLElement {
-  const box = h('div', {});
-  const active = categories.filter((c) => !c.archived);
-  for (const tx of [...shown].sort((a, b) => b.date.localeCompare(a.date))) {
-    const sel = categorySelect(active, tx.categoryId);
-    const row = h('div', { class: 'st-tx' },
-      h('span', { class: 'st-muted' }, tx.date.slice(5)),
-      h('div', { class: 'desc' }, tx.description),
-      h('span', { class: `st-amt ${tx.amount > 0 ? 'st-in' : ''}` }, ctx.money(tx.amount)),
-      h('span', {}), sel, h('span', {}));
-    const ask = h('div', {});
-    sel.addEventListener('change', async () => {
-      const newCat = sel.value;
-      const matchText = suggestRuleText(tx.description);
-      const similar = all.filter((o) => o.id !== tx.id && matchText && normalizeMerchant(o.description).includes(matchText));
-      const [rules, manual] = await Promise.all([repo.rules(), repo.manualIds()]);
-      const apply = async (toSimilar: boolean) => {
-        const res = recategorize(all, tx.id, newCat, { applyToSimilar: toSimilar, remember: toSimilar, matchText, existingRules: rules, manuallySet: manual, newId });
-        await repo.putTransactions(res.changed);
-        if (res.rule) await repo.putRule(res.rule);
-        manual.add(tx.id);
-        await repo.setManualIds(manual);
-        ctx.toast(toSimilar ? t('Moved {n} and will remember “{text}”', { n: res.changed.length, text: matchText }) : t('Category changed'));
-        await redraw();
-      };
-      if (!matchText) return apply(false);
-      const one = h('button', { type: 'button' }, t('Just this one'));
-      const many = h('button', { type: 'button' }, similar.length ? t('All {n} + future', { n: similar.length + 1 }) : t('This + future ones'));
-      one.addEventListener('click', () => void apply(false));
-      many.addEventListener('click', () => void apply(true));
-      ask.replaceChildren(h('div', { class: 'st-card' },
-        h('p', {}, t('Also move other “{text}” transactions and remember this for future imports?', { text: matchText })),
-        h('div', { class: 'st-row' }, one, many)));
-    });
-    box.append(row, ask);
-  }
-  if (!shown.length) box.append(h('p', { class: 'st-muted' }, t('No transactions this month.')));
-  return box;
 }
 
 function editBudgets(ctx: AppContext, repo: StatementsRepo, categories: Category[], transactions: Transaction[], done: () => void): HTMLElement {

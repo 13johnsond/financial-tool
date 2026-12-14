@@ -8,6 +8,7 @@ import { detectDocumentType, documentScores } from './documentType';
 import { renderInvestmentReview } from './investmentReview';
 import { renderPayslipReview } from './payslipReview';
 import { batchDetail, batchName } from './statementsView';
+import { repeatedImports } from './budgetChecks';
 import { NEW, showLayoutCheck, type ReviewResult } from './reviewShared';
 import type { OcrTextLine } from './ocr/ocrLines';
 import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
@@ -202,7 +203,7 @@ export interface ReviewInput extends ReadStatement {
 
 /** Bank and card statements. Resolves true when saved, false when cancelled. */
 async function renderReview(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, input: ReviewInput, more: boolean): Promise<ReviewResult> {
-  const [accountsAll, rules, existing, baseCurrency] = await Promise.all([repo.accounts(), repo.rules(), repo.transactions(), repo.baseCurrency()]);
+  const [accountsAll, rules, existing, baseCurrency, priorBatches] = await Promise.all([repo.accounts(), repo.rules(), repo.transactions(), repo.baseCurrency(), repo.batches()]);
   await ensureCategories(repo);
   const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
   const accounts = accountsAll.filter((a) => !a.archived);
@@ -285,6 +286,11 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
         acctCard.append(h('p', { class: 'st-warn' }, t('This statement looks like it is in {currency}, but the account “{account}” is set to {accountCurrency}. Check you picked the right account.', { currency: input.parsed.currency, account: account.name, accountCurrency: account.currency })));
       }
       wrap.append(acctCard);
+      // Already imported for these dates? Then the transactions would be counted twice (or cancel out).
+      const repeat = isNew ? undefined : repeatedImports([...priorBatches, { ...p.batch, importedAt: '9999' }], accounts).find((x) => x.newer.id === p.batch.id);
+      if (repeat) {
+        wrap.append(h('p', { class: 'st-warn' }, t('A statement for these dates was already imported into this account on {date}. If it was read wrong, undo it under Recent imports first, or its transactions and these will be counted together.', { date: repeat.older.importedAt.slice(0, 10) })));
+      }
 
       // ---- Live check: the statement's opening and closing balances vs. the rows (re-checked when a sign is flipped).
       const banner = h('div', { class: 'st-card' });

@@ -67,3 +67,32 @@ export function reversedCardImports(
 export function switchedImport(transactions: Transaction[], batchId: ID, now: string): Transaction[] {
   return transactions.filter((t) => t.importBatchId === batchId).map((t) => ({ ...t, amount: -t.amount, updatedAt: now }));
 }
+
+export interface RepeatImport { older: ImportBatch; newer: ImportBatch; account: Account }
+
+const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86400000;
+
+/**
+ * The same statement imported twice into one account (for example once by an older version that
+ * read it wrong, then again after a fix). Its transactions are then counted twice, or cancel each
+ * other out when the first read had money in and out swapped. Pairs of bank/card imports whose
+ * dates overlap by more than half.
+ */
+export function repeatedImports(batches: ImportBatch[], accounts: Account[]): RepeatImport[] {
+  const out: RepeatImport[] = [];
+  const list = batches
+    .filter((b) => b.docType !== 'income' && b.docType !== 'investment' && b.periodStart && b.periodEnd && b.transactionCount > 0)
+    .sort((x, y) => x.importedAt.localeCompare(y.importedAt));
+  const used = new Set<ID>();
+  for (let j = 0; j < list.length; j++) {
+    for (let i = 0; i < j; i++) {
+      const a = list[i]!, b = list[j]!;
+      if (a.accountId !== b.accountId || used.has(a.id) || used.has(b.id)) continue;
+      const overlap = days(a.periodStart! > b.periodStart! ? a.periodStart! : b.periodStart!, a.periodEnd! < b.periodEnd! ? a.periodEnd! : b.periodEnd!) + 1;
+      const shorter = Math.min(days(a.periodStart!, a.periodEnd!), days(b.periodStart!, b.periodEnd!)) + 1;
+      const account = accounts.find((x) => x.id === a.accountId);
+      if (account && overlap > shorter / 2) { out.push({ older: a, newer: b, account }); used.add(a.id); used.add(b.id); }
+    }
+  }
+  return out;
+}

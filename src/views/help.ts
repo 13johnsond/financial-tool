@@ -101,6 +101,7 @@ function topics(): Topic[] {
         t('Password-protected PDFs work: the app asks for the password.'),
         t('Transactions you already imported are marked, so nothing is counted twice.'),
         t('More > Statements lists every statement you imported, by account and month, with its dates and totals. The statement file itself is not kept.'),
+        t('Every saved transaction is under More > Transactions (or “All transactions” on Budget): search, filter by account, month or category, and change categories.'),
       ],
       note: t('Statements and photos are read on your device and never uploaded.'),
       link: { label: t('Open Import'), view: 'import' },
