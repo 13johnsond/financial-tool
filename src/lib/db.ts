@@ -3,7 +3,6 @@
  * Bump DB_VERSION and add a step in upgrade() to change the schema; never delete user data in an upgrade.
  */
 import { t } from './i18n';
-import { b64, unb64 } from './base64';
 import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, StatementFile, Transaction } from './types';
 
 export const DB_NAME = 'financial-tool';
@@ -43,13 +42,8 @@ function upgrade(db: IDBDatabase, oldVersion: number) {
   }
 }
 
-/** Backups are JSON, so statement files travel as base64 text. */
-type BackupStatementFile = Omit<StatementFile, 'data' | 'pages'> & { data: string; pages?: { mimeType: string; data: string }[] };
-const toBackup = (f: StatementFile): BackupStatementFile => ({ ...f, data: b64(f.data), pages: f.pages?.map((p) => ({ ...p, data: b64(p.data) })) });
-function fromBackup(f: BackupStatementFile | StatementFile): StatementFile {
-  const buf = (d: string | ArrayBuffer) => (typeof d === 'string' ? unb64(d).buffer : d);
-  return { ...f, data: buf(f.data), pages: f.pages?.map((p) => ({ ...p, data: buf(p.data) })) } as StatementFile;
-}
+/** Backups made by older versions carried statement files as base64 text (checked, never restored). */
+type BackupStatementFile = Omit<StatementFile, 'data' | 'pages'> & { data: string };
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -168,7 +162,8 @@ export class DB {
     const t = this.idb.transaction(STORE_NAMES);
     const entries = await Promise.all(STORE_NAMES.map(async (n) => {
       const rows = await req(t.objectStore(n).getAll());
-      return [n, n === 'statementFiles' ? (rows as StatementFile[]).map(toBackup) : rows] as const;
+      // Original statement files are never put in backups.
+      return [n, n === 'statementFiles' ? [] : rows] as const;
     }));
     return { app: 'financial-tool', schemaVersion: DB_VERSION, exportedAt: new Date().toISOString(), data: Object.fromEntries(entries) as BackupFile['data'] };
   }
@@ -180,7 +175,9 @@ export class DB {
     for (const n of STORE_NAMES) {
       const s = t.objectStore(n);
       s.clear();
-      for (const v of b.data[n] ?? []) s.put(n === 'statementFiles' ? fromBackup(v as StatementFile) : v);
+      // Older backups can hold original statement files: they are left out.
+      if (n === 'statementFiles') continue;
+      for (const v of b.data[n] ?? []) s.put(v);
     }
     await done(t);
   }

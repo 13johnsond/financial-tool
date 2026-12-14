@@ -1,15 +1,13 @@
 /**
- * Save a reviewed statement: create or update its account, save the transactions, keep the
- * original file, and remember what "Undo" needs. Also the matching undo. On the device only.
+ * Save a reviewed statement: create or update its account, save the transactions, and remember
+ * what "Undo" needs. Also the matching undo. On the device only. The original file is never kept,
+ * and neither is its file name (it can hold a name or an account number).
  */
-import type { Account, ImportBatch, StatementFile, Transaction } from '../../lib/types';
+import type { Account, ImportBatch, Transaction } from '../../lib/types';
 import { undoBalance, type BalanceDecision } from './accountBalance';
 import { fillBlanks, type DetectedAccount } from './detectAccount';
 import type { StatementsRepo } from './repo';
 import { undoPayslip } from './saveIncome';
-
-/** The original file. Photos of a paper statement: the first photo, plus the other pages in order. */
-export interface StoredFileInput { name: string; type: string; data: ArrayBuffer; pages?: { mimeType: string; data: ArrayBuffer }[] }
 
 export interface SaveImportArgs {
   batch: ImportBatch;
@@ -22,15 +20,13 @@ export interface SaveImportArgs {
   accountPatch?: Partial<Account>;
   decision: BalanceDecision;
   applyBalance: boolean;
-  /** Original file to keep on the device, if the user wants copies kept. */
-  file?: StoredFileInput;
   today: string;
   now: string;
 }
 
 export async function saveImport(repo: StatementsRepo, a: SaveImportArgs): Promise<{ account: Account }> {
   const canApply = a.applyBalance && (a.decision.kind === 'update' || a.decision.kind === 'check-first');
-  const batch: ImportBatch = { ...a.batch, accountId: a.account.id, transactionCount: a.transactions.length };
+  const batch: ImportBatch = { ...a.batch, fileName: '', accountId: a.account.id, transactionCount: a.transactions.length };
   let account: Account;
 
   if (a.isNew) {
@@ -62,14 +58,6 @@ export async function saveImport(repo: StatementsRepo, a: SaveImportArgs): Promi
 
   await repo.putBatch(batch);
   await repo.putTransactions(a.transactions.map((t) => ({ ...t, accountId: account.id })));
-  if (a.file) {
-    const f: StatementFile = {
-      id: batch.id, accountId: account.id, fileName: a.file.name, mimeType: a.file.type || 'application/pdf',
-      size: a.file.data.byteLength + (a.file.pages ?? []).reduce((n, p) => n + p.data.byteLength, 0),
-      data: a.file.data, pages: a.file.pages?.length ? a.file.pages : undefined, periodStart: batch.periodStart, periodEnd: batch.periodEnd, addedAt: a.now,
-    };
-    await repo.putStatementFile(f);
-  }
   return { account };
 }
 
@@ -82,7 +70,7 @@ export async function undoRemovesAccount(repo: StatementsRepo, batch: ImportBatc
   return !manual;
 }
 
-/** Remove an import's transactions and stored file, put the old balance back, and remove an account it created if now unused. */
+/** Remove an import's transactions (and a copy of its file saved by an older version), put the old balance back, and remove an account it created if now unused. */
 export async function undoImport(repo: StatementsRepo, batch: ImportBatch, now: string): Promise<{ removed: number; accountRemoved: boolean; incomeRemoved?: boolean }> {
   if (batch.docType === 'income') return { removed: 0, accountRemoved: false, ...(await undoPayslip(repo, batch)) };
   const removeAccount = await undoRemovesAccount(repo, batch);

@@ -2,6 +2,7 @@
  * Glue: parsed statement -> categorized Transactions + ImportBatch, skipping ones already imported.
  * Pure function; the caller saves the result to IndexedDB after the user reviews it.
  */
+import { scrubText } from '../../lib/scrub';
 import type { AccountType, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
 import { categorize, normalizeMerchant, type CategoryGuess } from './categorize';
 import type { ParsedStatement, ParsedTransaction } from './parseStatement';
@@ -52,7 +53,9 @@ export function buildImport(args: {
     seen.set(k, (seen.get(k) ?? 0) + 1);
   }
 
-  const rows: ImportRow[] = args.parsed.transactions.map((p) => {
+  const rows: ImportRow[] = args.parsed.transactions.map((raw) => {
+    // Names, ID numbers and full account numbers never get saved (only the last 4 digits).
+    const p = { ...raw, description: scrubText(raw.description) };
     let guess = categorize(p.description, p.amount, args.rules, valid);
     if (args.accountType === 'credit_card' && guess.categoryId === 'cat-income' && valid.has('cat-card-payment')) {
       guess = { ...guess, categoryId: 'cat-card-payment' };

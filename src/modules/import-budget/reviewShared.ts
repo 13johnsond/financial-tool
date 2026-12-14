@@ -5,8 +5,6 @@ import { t } from '../../lib/i18n';
 import type { TextLine } from './extractText';
 import type { ParsedStatement } from './parseStatement';
 import { layoutReport } from './layoutReport';
-import type { StoredFileInput } from './saveImport';
-import type { ReviewInput } from './importView';
 
 /** Value of the account / income picker meaning "add a new one". */
 export const NEW = '__new__';
@@ -27,12 +25,3 @@ export function showLayoutCheck(lines: TextLine[], parsed: ParsedStatement): voi
     h('p', { class: 'muted' }, t('This shows how the statement is laid out and how each line was read. Names, numbers, dates and amounts are replaced with placeholders. Read it first, then share it if you are comfortable.')),
     area, copy));
 }
-
-/** The original file(s) to keep: the PDF, or every photo of a paper statement (in page order). */
-export async function storedFile(input: ReviewInput): Promise<StoredFileInput> {
-  const src = input.source;
-  if (src.kind === 'pdf') return { name: src.file.name, type: src.file.type || 'application/pdf', data: await src.file.arrayBuffer() };
-  const pages = await Promise.all(src.files.map(async (f) => ({ mimeType: f.type || 'image/jpeg', data: await f.arrayBuffer() })));
-  return { name: input.name, type: pages[0]!.mimeType, data: pages[0]!.data, pages: pages.slice(1) };
-}
-

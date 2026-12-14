@@ -14,9 +14,8 @@ import { FREQ_LABELS } from '../../views/income';
 import type { ReviewInput } from './importView';
 import { parsePayslip } from './parsePayslip';
 import type { StatementsRepo } from './repo';
-import { NEW, showLayoutCheck, storedFile, type ReviewResult } from './reviewShared';
+import { NEW, showLayoutCheck, type ReviewResult } from './reviewShared';
 import { incomeFromPayslip, isOlderPayslip, matchIncome, payslipDate, savePayslip } from './saveIncome';
-import type { StoredFileInput } from './saveImport';
 
 const pctText = (n: number) => `${n.toLocaleString(locale(), { maximumFractionDigits: 2 })}%`;
 
@@ -130,15 +129,13 @@ export async function renderPayslipReview(root: HTMLElement, ctx: AppContext, re
         if (isNew && applyBox.checked && !name.trim()) { window.alert(t('Enter a name.')); return; }
         save.disabled = true;
         const now = new Date().toISOString();
-        let file: StoredFileInput | undefined;
-        if (input.keepFile) { try { file = await storedFile(input); } catch (e) { console.error(e); } }
         const income: IncomeSource | null = applyBox.checked && usable ? { ...preview, name: existing?.name ?? name.trim(), updatedAt: now } : null;
         await savePayslip(repo, {
           batch: {
             id: newId(), accountId: '', fileName: input.name, importedAt: now, periodStart: ps.periodStart, periodEnd: ps.periodEnd ?? payslipDate(ps),
             transactionCount: 0, docType: 'income', summary: { gross: ps.gross, net: ps.net, currency },
           },
-          income, previous: existing, file, now,
+          income, previous: existing, now,
         });
         ctx.toast(!income ? t('Pay stub saved') : isNew ? t('Income added') : t('Income updated'));
         resolve(true);
