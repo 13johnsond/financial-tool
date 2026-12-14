@@ -2,10 +2,9 @@
  * Pay stubs -> the Income screen. Pure helpers to build the income from a pay stub and find the
  * income it belongs to, plus saving and undoing. Everything stays on the device.
  */
-import type { ID, ImportBatch, IncomeFrequency, IncomeSource, ISODate, StatementFile } from '../../lib/types';
+import type { ID, ImportBatch, IncomeFrequency, IncomeSource, ISODate } from '../../lib/types';
 import type { ParsedPayslip } from './parsePayslip';
 import type { StatementsRepo } from './repo';
-import type { StoredFileInput } from './saveImport';
 import { fold } from './parseStatement';
 
 const nameKey = (s: string) => fold(s).replace(/[^a-z0-9]/g, '');
@@ -77,25 +76,16 @@ export interface SavePayslipArgs {
   /** The income to save, or null to keep the Income screen as it is (the stub is only filed). */
   income: IncomeSource | null;
   previous?: IncomeSource;
-  file?: StoredFileInput;
   now: string;
 }
 
 export async function savePayslip(repo: StatementsRepo, a: SavePayslipArgs): Promise<void> {
-  const batch: ImportBatch = { ...a.batch, accountId: '', docType: 'income', incomeId: a.income?.id ?? a.previous?.id, transactionCount: 0 };
+  const batch: ImportBatch = { ...a.batch, fileName: '', accountId: '', docType: 'income', incomeId: a.income?.id ?? a.previous?.id, transactionCount: 0 };
   if (a.income) {
     await repo.putIncome(a.income);
     await repo.setIncomeUndo(batch.id, { incomeId: a.income.id, previous: a.previous ?? null, applied: a.income });
   }
   await repo.putBatch(batch);
-  if (a.file) {
-    const f: StatementFile = {
-      id: batch.id, accountId: '', fileName: a.file.name, mimeType: a.file.type || 'application/pdf',
-      size: a.file.data.byteLength + (a.file.pages ?? []).reduce((n, p) => n + p.data.byteLength, 0),
-      data: a.file.data, pages: a.file.pages?.length ? a.file.pages : undefined, periodStart: batch.periodStart, periodEnd: batch.periodEnd, addedAt: a.now,
-    };
-    await repo.putStatementFile(f);
-  }
 }
 
 /** Undo a pay stub: put the income back as it was (or remove it, if the stub added it), unless it was changed since. */

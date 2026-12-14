@@ -10,8 +10,8 @@ import type { BalanceUndo } from './accountBalance';
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 const UNDO_KEY = 'importBudget.balanceUndo.';
 const INCOME_UNDO_KEY = 'importBudget.incomeUndo.';
-const KEEP_FILES_KEY = 'importBudget.keepFiles';
 const CAT_VERSION_KEY = 'importBudget.categoriesVersion';
+const PRIVACY_VERSION_KEY = 'importBudget.privacyVersion';
 
 export interface StatementsRepo {
   accounts(): Promise<Account[]>;
@@ -35,19 +35,23 @@ export interface StatementsRepo {
   /** Ids of transactions the user categorized by hand, so "apply to similar" leaves them alone. */
   manualIds(): Promise<Set<ID>>;
   setManualIds(ids: Set<ID>): Promise<void>;
-  /** Original statement files kept on the device (id = import batch id). */
+  /**
+   * Original statement files saved by older versions of the app (id = import batch id). The app
+   * no longer saves them; these are only here so they can be looked at, saved elsewhere or deleted.
+   */
   statementFiles(): Promise<StatementFile[]>;
-  /** Ids of the imports whose original file is stored (cheap: does not load the files). */
+  /** Ids of the imports whose original file is still stored (cheap: does not load the files). */
   statementFileIds(): Promise<Set<ID>>;
   statementFile(id: ID): Promise<StatementFile | undefined>;
-  putStatementFile(f: StatementFile): Promise<void>;
   deleteStatementFile(id: ID): Promise<void>;
-  /** Keep a copy of each imported statement on the device (default on). */
-  keepFiles(): Promise<boolean>;
+  /** Which privacy cleanup the saved data has had (0 = none). */
+  privacyVersion(): Promise<number>;
+  setPrivacyVersion(v: number): Promise<void>;
+  /** Forget a setting an older version saved. */
+  forgetSetting(key: string): Promise<void>;
   /** Which starter category list the saved categories follow (1 = the first one). */
   categoriesVersion(): Promise<number>;
   setCategoriesVersion(v: number): Promise<void>;
-  setKeepFiles(on: boolean): Promise<void>;
   incomes(): Promise<IncomeSource[]>;
   putIncome(i: IncomeSource): Promise<void>;
   deleteIncome(id: ID): Promise<void>;
@@ -83,12 +87,12 @@ export function repoFromDb(db: DB): StatementsRepo {
     statementFiles: () => db.all('statementFiles'),
     statementFileIds: async () => new Set(await db.keys('statementFiles')),
     statementFile: (id) => db.get('statementFiles', id),
-    putStatementFile: (f) => db.put('statementFiles', f),
     deleteStatementFile: (id) => db.delete('statementFiles', id),
-    keepFiles: () => db.getSetting<boolean>(KEEP_FILES_KEY, true),
+    privacyVersion: () => db.getSetting<number>(PRIVACY_VERSION_KEY, 0),
+    setPrivacyVersion: (v) => db.setSetting(PRIVACY_VERSION_KEY, v),
+    forgetSetting: (key) => db.delete('settings', key),
     categoriesVersion: () => db.getSetting<number>(CAT_VERSION_KEY, 1),
     setCategoriesVersion: (v) => db.setSetting(CAT_VERSION_KEY, v),
-    setKeepFiles: (on) => db.setSetting(KEEP_FILES_KEY, on),
     incomes: () => db.all('incomes'),
     putIncome: (i) => db.put('incomes', i),
     deleteIncome: (id) => db.delete('incomes', id),

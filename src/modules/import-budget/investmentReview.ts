@@ -15,8 +15,8 @@ import { detectInstitution, detectLast4, matchAccount, newAccountFromStatement, 
 import type { ReviewInput } from './importView';
 import { isCashHolding, parseInvestment } from './parseInvestment';
 import type { StatementsRepo } from './repo';
-import { NEW, showLayoutCheck, storedFile, type ReviewResult } from './reviewShared';
-import { saveImport, type StoredFileInput } from './saveImport';
+import { NEW, showLayoutCheck, type ReviewResult } from './reviewShared';
+import { saveImport } from './saveImport';
 
 const INVEST = (a: Account) => a.type === 'investment' || a.type === 'retirement';
 
@@ -147,8 +147,6 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
         if (isNew && !fresh.name.trim()) { window.alert(t('Enter a name.')); return; }
         save.disabled = true;
         const now = new Date().toISOString();
-        let file: StoredFileInput | undefined;
-        if (input.keepFile) { try { file = await storedFile(input); } catch (e) { console.error(e); } }
         const asOf = inv.periodEnd ?? todayLocal();
         const newerHoldings = inv.holdings.length > 0 && (!account.holdingsAsOf || asOf >= account.holdingsAsOf);
         const acct = isNew ? { ...fresh, name: fresh.name.trim() } : account;
@@ -159,7 +157,7 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
           },
           transactions: [], account: acct, isNew, detected,
           accountPatch: newerHoldings ? { holdings: inv.holdings, holdingsAsOf: asOf } : undefined,
-          decision, applyBalance: balBox.checked && canApply, file, today: todayLocal(), now,
+          decision, applyBalance: balBox.checked && canApply, today: todayLocal(), now,
         });
         ctx.toast(isNew ? t('Added “{account}”', { account: acct.name }) : t('Saved'));
         resolve(true);

@@ -134,7 +134,7 @@ async function freshRepo() {
 }
 
 describe('saving an import into a new account', () => {
-  it('creates the account with the statement balance, keeps the file, and undo removes it all', async () => {
+  it('creates the account with the statement balance, keeps no file or file name, and undo removes it all', async () => {
     const { db, repo } = await freshRepo();
     const l = await load('card.pdf');
     const parsed = parseStatement(l);
@@ -143,31 +143,23 @@ describe('saving an import into a new account', () => {
     const account = newAccountFromStatement(d, { id: 'new1', name: suggestAccountName(d), baseCurrency: 'EUR', now: 'now', today: '2026-12-15' });
     assert.equal(account.currency, 'USD'); // from the statement, not the base currency
     assert.equal(account.dueDay, 10);
-    const p = buildImport({ parsed, accountId: account.id, fileName: 'card.pdf', existing: [], rules: [], categories: cats, newId });
+    const p = buildImport({ parsed, accountId: account.id, fileName: 'John Smith 4111111111111111.pdf', existing: [], rules: [], categories: cats, newId });
     const decision = decideBalanceUpdate({ account, closing: p.reconciliation?.closing, periodEnd: p.batch.periodEnd, statementCurrency: p.statementCurrency, totalsMatch: true });
     assert.equal(decision.kind, 'update');
-    const data = new Uint8Array(readFileSync('tests/fixtures/statements/card.pdf')).buffer;
-    await saveImport(repo, { batch: p.batch, transactions: p.rows.map((r) => r.tx), account, isNew: true, detected: d, decision, applyBalance: true,
-      file: { name: 'card.pdf', type: 'application/pdf', data }, today: '2026-12-15', now: 'now' });
+    await saveImport(repo, { batch: p.batch, transactions: p.rows.map((r) => r.tx), account, isNew: true, detected: d, decision, applyBalance: true, today: '2026-12-15', now: 'now' });
 
     const [saved] = await repo.accounts();
     assert.equal(saved!.name, 'Sample Bank credit card');
     assert.equal(saved!.balance, 122947);
     assert.equal(saved!.balanceAsOf, '2026-12-14');
     assert.equal(saved!.creditLimit, 500000);
+    assert.ok(!saved!.last4 || /^\d{4}$/.test(saved!.last4));
     assert.equal((await repo.transactions()).length, 10);
-    const file = await repo.statementFile(p.batch.id);
-    assert.equal(file?.size, data.byteLength);
-    assert.deepEqual([...(await repo.statementFileIds())], [p.batch.id]);
-
-    // Backup keeps the file (as text) and restores it byte for byte.
-    const backup = JSON.parse(JSON.stringify(await db.exportAll()));
-    assert.equal(typeof backup.data.statementFiles[0].data, 'string');
-    await db.eraseAll();
     assert.equal((await repo.statementFileIds()).size, 0);
-    await db.importAll(backup);
-    const back = await repo.statementFile(p.batch.id);
-    assert.deepEqual(new Uint8Array(back!.data), new Uint8Array(data));
+    assert.equal((await repo.batches())[0]!.fileName, '');
+    const backup = JSON.parse(JSON.stringify(await db.exportAll()));
+    assert.deepEqual(backup.data.statementFiles, []);
+    assert.ok(!JSON.stringify(backup).includes('John Smith'));
 
     const batch = (await repo.batches())[0]!;
     assert.equal(batch.createdAccount, true);
@@ -265,20 +257,18 @@ describe('database upgrade', () => {
   });
 });
 
-describe('photos of a paper statement', () => {
-  it('keeps every page, in order, through a backup', async () => {
+describe('statement copies saved by older versions', () => {
+  it('stay until the user deletes them, but are left out of backups and not restored from old ones', async () => {
     const { db, repo } = await freshRepo();
-    const account = acct({ id: 'p1' });
     const page = (n: number) => new Uint8Array([n, n, n]).buffer;
-    const batch: ImportBatch = { id: 'b1', accountId: 'p1', fileName: 'Photos of statement', importedAt: 'now', transactionCount: 0 };
-    await saveImport(repo, { batch, transactions: [], account, isNew: true, decision: { kind: 'no-balance' }, applyBalance: false, today: '2026-12-15', now: 'now',
-      file: { name: 'Photos of statement', type: 'image/jpeg', data: page(1), pages: [{ mimeType: 'image/png', data: page(2) }, { mimeType: 'image/jpeg', data: page(3) }] } });
+    await db.put('statementFiles', { id: 'b1', accountId: 'p1', fileName: 'old.pdf', mimeType: 'application/pdf', size: 3, data: page(1), addedAt: 'then' });
+    assert.deepEqual([...(await repo.statementFileIds())], ['b1']);
     const backup = JSON.parse(JSON.stringify(await db.exportAll()));
+    assert.deepEqual(backup.data.statementFiles, []);
+    // An older backup that still carries a file (as base64 text): accepted, but the file is not restored.
+    backup.data.statementFiles = [{ id: 'b2', accountId: 'p1', fileName: 'old.pdf', mimeType: 'application/pdf', size: 3, data: 'AQEB', addedAt: 'then' }];
     await db.importAll(backup);
-    const f = (await repo.statementFile('b1'))!;
-    assert.equal(f.size, 9);
-    assert.deepEqual([f.data, ...f.pages!.map((p) => p.data)].map((d) => new Uint8Array(d)[0]), [1, 2, 3]);
-    assert.equal(f.pages![0]!.mimeType, 'image/png');
+    assert.equal((await repo.statementFileIds()).size, 0);
     db.close();
   });
 });

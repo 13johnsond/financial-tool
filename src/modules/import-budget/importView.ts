@@ -7,13 +7,13 @@ import type { Account, Category, DocumentType } from '../../lib/types';
 import { detectDocumentType } from './documentType';
 import { renderInvestmentReview } from './investmentReview';
 import { renderPayslipReview } from './payslipReview';
-import { batchDetail } from './statementsView';
-import { NEW, showLayoutCheck, storedFile, type ReviewResult } from './reviewShared';
+import { batchDetail, batchName } from './statementsView';
+import { NEW, showLayoutCheck, type ReviewResult } from './reviewShared';
 import type { OcrTextLine } from './ocr/ocrLines';
 import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
 import { parseStatement, type ParsedStatement, type StatementRegion } from './parseStatement';
 import { detectAccount, fillBlanks, matchAccount, newAccountFromStatement, suggestAccountName, type DetectedAccount } from './detectAccount';
-import { saveImport, undoImport, undoRemovesAccount, type StoredFileInput } from './saveImport';
+import { saveImport, undoImport, undoRemovesAccount } from './saveImport';
 import type { TextLine } from './extractText';
 import { TYPE_LABELS } from '../../views/accounts';
 import { buildImport, type ImportPreview } from './importStatement';
@@ -62,8 +62,6 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('option', { value: 'us' }, t('United States (11/25/2026, 1,234.56)')),
     h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
     h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
-  const keep = h('input', { type: 'checkbox', checked: await repo.keepFiles(), 'aria-label': t('Keep a copy of each statement on this device') });
-  keep.addEventListener('change', () => repo.setKeepFiles(keep.checked));
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, 'aria-label': t('Statement PDF') });
   const status = h('p', { class: 'st-muted', role: 'status' });
   const region = () => formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
@@ -76,7 +74,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
       for (const src of sources) {
         const read = await readStatement(src, status, region());
         if (!read) continue;
-        const saved = await renderDocument(root, ctx, repo, { ...read, source: src, chosenAccountId: select.value || undefined, keepFile: keep.checked }, sources.length > 1);
+        const saved = await renderDocument(root, ctx, repo, { ...read, source: src, chosenAccountId: select.value || undefined}, sources.length > 1);
         if (!saved) break;
       }
     } finally {
@@ -95,7 +93,6 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('label', {}, `${t('Account')} `, select),
     h('p', { class: 'st-muted' }, t('New accounts are added for you. You can check them before saving.')),
     h('label', {}, `${t('Format')} `, formatSel), h('p', {}),
-    h('label', { class: 'st-row' }, h('span', {}, t('Keep a copy of each statement on this device')), keep), h('p', {}),
     h('h3', {}, t('PDF statements')), file, h('p', {}), photos, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
   wrap.append(h('button', { type: 'button', onclick: () => ctx.go('statements') }, t('See all statements')));
@@ -200,7 +197,6 @@ export interface ReviewInput extends ReadStatement {
   source: StatementSource;
   /** Account picked on the first screen; otherwise it is found (or made) from the statement. */
   chosenAccountId?: string;
-  keepFile: boolean;
 }
 
 
@@ -418,14 +414,10 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
         save.disabled = true;
         const rows = p.rows.map((r, i) => ({ r, i })).filter(({ i }) => include(i));
         const now = new Date().toISOString();
-        let file: StoredFileInput | undefined;
-        if (input.keepFile) {
-          try { file = await storedFile(input); } catch (e) { console.error(e); }
-        }
         await saveImport(repo, {
           batch: { ...p.batch, docType: account.type === 'credit_card' ? 'credit-card' : 'bank' }, transactions: rows.map(({ r }) => r.tx),
           account: isNew ? { ...account, name: newName.trim() } : account, isNew, detected,
-          decision, applyBalance: balBox.checked && !balBox.hidden, file, today: todayLocal(), now,
+          decision, applyBalance: balBox.checked && !balBox.hidden, today: todayLocal(), now,
         });
         if (learned.size) {
           const existingRules = await repo.rules();
@@ -498,10 +490,10 @@ async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Ac
     undo.addEventListener('click', async () => {
       const acctName = accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
       let msg = b.docType === 'income'
-        ? t('Remove the pay stub {file}? The income it updated goes back to how it was before.', { file: b.fileName })
+        ? t('Remove the pay stub {file}? The income it updated goes back to how it was before.', { file: batchName(b) })
         : b.docType === 'investment'
-          ? t('Remove the investment statement {file}? The account value goes back to how it was before.', { file: b.fileName })
-          : tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: b.fileName });
+          ? t('Remove the investment statement {file}? The account value goes back to how it was before.', { file: batchName(b) })
+          : tn(b.transactionCount, 'Remove the {n} transaction imported from {file}?', 'Remove the {n} transactions imported from {file}?', { file: batchName(b) });
       if (await undoRemovesAccount(repo, b)) msg += ` ${t('The account “{account}” added by this import will be removed too.', { account: acctName })}`;
       if (!window.confirm(msg)) return;
       const r = await undoImport(repo, b, new Date().toISOString());
@@ -512,7 +504,7 @@ async function recentImports(ctx: AppContext, repo: StatementsRepo, accounts: Ac
       ? incomes.find((i) => i.id === b.incomeId)?.name ?? t('Pay stubs')
       : accounts.find((a) => a.id === b.accountId)?.name ?? t('Account');
     card.append(h('div', { class: 'st-row' },
-      h('div', {}, h('div', {}, b.fileName), h('div', { class: 'st-muted' }, `${acct} · ${batchDetail(ctx, b)} · ${b.importedAt.slice(0, 10)}`)),
+      h('div', {}, h('div', {}, batchName(b)), h('div', { class: 'st-muted' }, `${acct} · ${batchDetail(ctx, b)} · ${b.importedAt.slice(0, 10)}`)),
       undo));
   }
   return card;

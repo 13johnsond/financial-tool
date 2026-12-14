@@ -2,6 +2,8 @@ import './styles.css';
 import './lock.css';
 import { registerSW } from 'virtual:pwa-register';
 import { DB } from './lib/db';
+import { repoFromDb } from './modules/import-budget/repo';
+import { runPrivacyCleanup } from './modules/import-budget/privacyCleanup';
 import { h } from './lib/dom';
 import { formatMoney } from './lib/money';
 import type { AppContext, FeatureModule } from './lib/module';
@@ -47,6 +49,8 @@ async function start() {
   };
   const initialLock = loadLock();
   if (initialLock) await showLockScreen(initialLock, eraseEverything);
+  // Data saved by older versions: remove personal details (names, ID numbers, full account numbers).
+  try { await runPrivacyCleanup(repoFromDb(db)); } catch (e) { console.error(e); }
   if (!(await db.getSetting<string | null>('firstUseAt', null))) await db.setSetting('firstUseAt', new Date().toISOString());
 
   const modTabs = featureModules.filter((m) => m.placement === 'tab');

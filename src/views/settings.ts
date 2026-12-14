@@ -3,6 +3,8 @@ import { fill, h, field, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
 import { decryptBackup, encryptBackup, isEncrypted, saveFile } from '../lib/backup';
 import { validateBackup } from '../lib/db';
+import { repoFromDb } from '../modules/import-budget/repo';
+import { runPrivacyCleanup } from '../modules/import-budget/privacyCleanup';
 import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
 import { lockSettingsCard } from './lockSettings';
@@ -56,6 +58,7 @@ export const settingsView: FeatureModule = {
         const n = parsed.data.accounts?.length ?? 0, tx = parsed.data.transactions?.length ?? 0;
         if (!confirm(t('Restore this backup from {date}?\n\n{accounts} accounts, {transactions} transactions.\n\nThis REPLACES everything currently in the app.', { date: new Date(parsed.exportedAt).toLocaleString(locale()), accounts: n, transactions: tx }))) return;
         await ctx.db.importAll(parsed);
+        await runPrivacyCleanup(repoFromDb(ctx.db));
         ctx.toast(t('Backup restored'));
         ctx.go('home');
       } catch (e) {
@@ -77,6 +80,7 @@ export const settingsView: FeatureModule = {
           h('li', {}, t('All your data is stored only in this app on this device.')),
           h('li', {}, t('There is no account, no server, no ads and no analytics. The app is blocked from sending data anywhere.')),
           h('li', {}, t('PDF statements are read on this device and never uploaded.')),
+          h('li', {}, t('From statements, the app keeps only the transactions, totals and dates, and the last 4 digits of account and card numbers. Names, addresses, ID numbers and the statement files themselves are not kept.')),
           h('li', {}, t('The only thing the app can download is public currency exchange rates, and only if you turn that on below. Those requests contain no personal information.')),
           h('li', {}, t('Because nothing is stored online, backups are your job. Save one now and then.')))),
       h('section', { class: 'card' }, h('h2', {}, t('General')),

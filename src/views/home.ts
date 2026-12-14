@@ -14,6 +14,7 @@ export const homeView: FeatureModule = {
   async render(root, ctx) {
     const [settings, accounts, incomes] = await Promise.all([ctx.db.settings(), ctx.db.all('accounts'), ctx.db.all('incomes')]);
     const cur = settings.baseCurrency;
+    const oldCopies = (await ctx.db.keys('statementFiles')).length;
     const tot = computeTotals(accounts, cur);
     const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
@@ -48,6 +49,11 @@ export const homeView: FeatureModule = {
       h('header', { class: 'page-head' }, h('h1', {}, t('Overview'))),
       installHint(),
       reminderCard,
+      oldCopies
+        ? h('section', { class: 'card tip' },
+            h('p', {}, tn(oldCopies, 'An earlier version kept a copy of {n} statement on this device. Statement files are no longer kept.', 'An earlier version kept copies of {n} statements on this device. Statement files are no longer kept.')),
+            h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ctx.go('statements') }, t('Review and delete them'))))
+        : null,
       accounts.length === 0
         ? h('section', { class: 'card welcome' },
             h('h2', {}, t('Welcome')),
