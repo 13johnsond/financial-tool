@@ -529,8 +529,6 @@ export const ES: Record<string, string> = {
 
   // Import
   'Import': 'Importar',
-  'Your PDF is read on this device only. Nothing is uploaded. Download the statement PDF from your bank\'s website or app (scans and photos cannot be read yet).':
-    'Tu PDF se lee solo en este dispositivo. No se sube nada. Descarga el estado de cuenta en PDF desde la web o la app de tu banco (aún no se pueden leer escaneos ni fotos).',
   'Add an account first, so we know where these transactions belong.': 'Primero agrega una cuenta, para saber a dónde pertenecen estos movimientos.',
   'Account': 'Cuenta',
   'Statement format': 'Formato del estado de cuenta',
@@ -544,8 +542,6 @@ export const ES: Record<string, string> = {
   '{file} is password protected (that password did not work). Enter its password:': '{file} está protegido con contraseña (esa contraseña no funcionó). Escribe su contraseña:',
   '{file} is password protected. Enter its password:': '{file} está protegido con contraseña. Escribe su contraseña:',
   'Skipped {file}.': 'Se omitió {file}.',
-  'This PDF has no readable text. It is probably a scan or photo. Download the statement from your bank website as a PDF instead of scanning it.':
-    'Este PDF no tiene texto legible. Probablemente es un escaneo o una foto. Descarga el estado de cuenta en PDF desde la web de tu banco en lugar de escanearlo.',
   'Could not read {file}. Is it a PDF statement?': 'No se pudo leer {file}. ¿Es un estado de cuenta en PDF?',
   'Skipped {file}: wrong password.': 'Se omitió {file}: contraseña incorrecta.',
   'Review {file}': 'Revisar {file}',
@@ -724,4 +720,23 @@ export const ES: Record<string, string> = {
   "Shown on the Overview screen. The app cannot send notifications.": "Aparece en la pantalla Resumen. La app no puede enviar notificaciones.",
   'Intro rate ends {month}': 'Fin de la promoción: {month}',
   'Balance left each month, transferring or keeping the card': 'Saldo pendiente cada mes, transfiriendo o manteniendo la tarjeta',
+  "Your statement is read on this device only. Nothing is uploaded. A PDF downloaded from your bank's website or app works best. Scanned PDFs and photos of paper statements work too.": "Tu estado de cuenta se lee solo en este dispositivo. No se sube nada. Lo mejor es un PDF descargado de la web o app de tu banco. También sirven PDF escaneados y fotos de estados de cuenta en papel.",
+  "PDF statements": "Estados de cuenta en PDF",
+  "Getting the scan reader ready… {percent}% (only slow the first time)": "Preparando el lector de escaneos… {percent}% (solo tarda la primera vez)",
+  "Reading page {page} of {pages} with the scan reader… {percent}%": "Leyendo la página {page} de {pages} con el lector de escaneos… {percent}%",
+  "This statement was read from a scan or photo. Check the dates and amounts against the paper, especially highlighted rows.": "Este estado de cuenta se leyó de un escaneo o una foto. Compara las fechas y los importes con el papel, sobre todo las filas resaltadas.",
+  "No text could be read from {file}. If it is a photo, try again in good light, with the whole page flat and in focus.": "No se pudo leer texto de {file}. Si es una foto, vuelve a intentarlo con buena luz, con la página entera plana y enfocada.",
+  "Could not read the photos. Try again in good light, with the whole page flat and in focus.": "No se pudieron leer las fotos. Vuelve a intentarlo con buena luz, con la página entera plana y enfocada.",
+  "Photo of statement ({date})": "Foto de estado de cuenta ({date})",
+  "Photos of statement, {n} pages ({date})": "Fotos de estado de cuenta, {n} páginas ({date})",
+  "Take a photo": "Tomar una foto",
+  "Choose photos": "Elegir fotos",
+  "Clear": "Borrar",
+  "Remove page {n}": "Quitar la página {n}",
+  "Page {n}": "Página {n}",
+  "Add another page": "Agregar otra página",
+  "Read {n} page": "Leer {n} página",
+  "Read {n} pages": "Leer {n} páginas",
+  "Photos or scans of a paper statement": "Fotos o escaneos de un estado de cuenta en papel",
+  "One photo per page, in order. Lay the page flat in good light and fill the screen with it.": "Una foto por página, en orden. Pon la página plana, con buena luz, y que ocupe toda la pantalla.",
 };
