@@ -305,3 +305,106 @@ describe('account balance from statements', () => {
     expect(undoBalance({ balance: 999, balanceAsOf: '2026-12-31' }, u)).toBeNull();
   });
 });
+
+describe('real-world layouts: currency and money in / out', () => {
+  it('a dollar card used in Spain stays in dollars (euro amounts on purchase lines do not count)', () => {
+    const p = parseStatement(lines(
+      'Opening/Closing Date 11/15/26 - 12/14/26',
+      'Previous Balance $100.00',
+      'New Balance $186.30',
+      '11/20 MERCADONA VALENCIA ES 49.70',
+      '11/20 EUR 45.90 X 1.0828 (EXCHG RATE)',
+      '11/22 RENFE VIAJEROS MADRID 36.60',
+      '11/22 EUR 33.80 X 1.0828 (EXCHG RATE)',
+      '11/25 FOREIGN TRANSACTION FEE 2.58',
+      '12/01 AUTOMATIC PAYMENT - THANK YOU -2.58',
+    ));
+    expect(p.currency).toBe('USD');
+    expect(p.region).toBe('us');
+  });
+  it('euro amounts written right on purchase lines still do not make a US-style statement euros', () => {
+    const p = parseStatement(lines(
+      'Statement period 11/01/2026 to 11/30/2026',
+      '11/03 CAFE CENTRAL MADRID EUR 4.50 4.88',
+      '11/04 EL CORTE INGLES EUR 59.99 65.02',
+      '11/05 MUSEO DEL PRADO EUR 15.00 16.26',
+    ));
+    expect(p.currency).toBe('USD');
+  });
+  it('real euro statements are still euros', async () => {
+    expect(parseStatement(lines('Saldo anterior 1.000,00 €', 'Saldo final 900,00 €', '03/11/2026 Mercadona -100,00')).currency).toBe('EUR');
+  });
+  it('card-style signs on a statement without card words: purchases are spending, the minus line is a payment', () => {
+    const p = parseStatement(lines(
+      'Statement period 11/01/2026 to 11/30/2026',
+      '11/02 WHOLE FOODS 54.10',
+      '11/05 SHELL OIL 40.00',
+      '11/09 NETFLIX.COM 15.49',
+      '11/12 UBER TRIP 23.75',
+      '11/20 PAYMENT RECEIVED -300.00',
+    ));
+    const by = Object.fromEntries(p.transactions.map((t) => [t.description, t.amount]));
+    expect(by['WHOLE FOODS']).toBe(-5410);
+    expect(by['NETFLIX.COM']).toBe(-1549);
+    expect(by['PAYMENT RECEIVED']).toBe(30000);
+    expect(p.kind).toBe('credit-card');
+  });
+  it('bank-style signs (withdrawals with a minus) are kept', () => {
+    const p = parseStatement(lines(
+      'Statement period 11/01/2026 to 11/30/2026',
+      '11/02 GROCERY STORE -54.10',
+      '11/05 GAS STATION -40.00',
+      '11/09 STREAMING -15.49',
+      '11/15 PAYROLL DEPOSIT 2,000.00',
+    ));
+    const by = Object.fromEntries(p.transactions.map((t) => [t.description, t.amount]));
+    expect(by['GROCERY STORE']).toBe(-5410);
+    expect(by['PAYROLL DEPOSIT']).toBe(200000);
+  });
+  it('the printed balances settle which layout it is', () => {
+    // Few minus lines, but the balances show they are withdrawals (bank layout).
+    const p = parseStatement(lines(
+      'Statement period 11/01/2026 to 11/30/2026',
+      'Beginning balance 1,000.00',
+      'Ending balance 2,900.00',
+      '11/01 PAYROLL 1,000.00',
+      '11/15 PAYROLL 1,000.00',
+      '11/16 REFUND 50.00',
+      '11/20 RENT -150.00',
+    ));
+    expect(p.reconciliation?.ok).toBe(true);
+    expect(p.transactions.find((t) => t.description === 'RENT')!.amount).toBe(-15000);
+  });
+});
+
+describe('Chase-style card statement', () => {
+  it('purchases under "PURCHASE" (or an unknown heading) after the payments section are spending', () => {
+    for (const heading of ['PURCHASE', 'SHOPPING AND DINING']) {
+      const p = parseStatement(lines(
+        'Opening/Closing Date 11/15/26 - 12/14/26',
+        'Previous Balance $1,000.00',
+        'Payment, Credits -$500.00',
+        'Purchases +$130.50',
+        'New Balance $630.50',
+        'Minimum Payment Due $40.00',
+        'Payment Due Date 01/10/27',
+        'ACCOUNT ACTIVITY',
+        'Date of Transaction  Merchant Name or Transaction Description  $ Amount',
+        'PAYMENTS AND OTHER CREDITS',
+        '11/20  AUTOMATIC PAYMENT - THANK YOU  -500.00',
+        heading,
+        '11/16  MERCADONA VALENCIA  45.90',
+        '11/18  RENFE MADRID  36.60',
+        '11/22  STARBUCKS NEW YORK NY  6.25',
+        '12/01  AMAZON.COM  41.75',
+      ));
+      expect(p.kind).toBe('credit-card');
+      expect(p.currency).toBe('USD');
+      const by = Object.fromEntries(p.transactions.map((t) => [t.description, t.amount]));
+      expect(p.transactions.find((t) => t.description.startsWith('AUTOMATIC PAYMENT'))!.amount).toBe(50000);
+      expect(by['MERCADONA VALENCIA']).toBe(-4590);
+      expect(by['AMAZON.COM']).toBe(-4175);
+      expect(p.reconciliation?.ok).toBe(true);
+    }
+  });
+});
