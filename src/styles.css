@@ -123,3 +123,15 @@ ol { padding-left: 20px; margin: 8px 0; }
 .view > :nth-child(n+6) { animation-delay: 150ms; }
 .stat .big { text-shadow: 0 0 18px color-mix(in srgb, currentColor 18%, transparent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* Help */
+.help-intro { margin: -4px 0 12px; }
+.help-topic { padding: 0; }
+.help-topic > summary { list-style: none; cursor: pointer; padding: 16px 44px 16px 16px; font-weight: 600; font-size: 17px; position: relative; min-height: 24px; }
+.help-topic > summary::-webkit-details-marker { display: none; }
+.help-topic > summary::after { content: '›'; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 22px; transition: transform .15s; }
+.help-topic[open] > summary::after { transform: translateY(-50%) rotate(90deg); }
+.help-topic > :not(summary) { margin-left: 16px; margin-right: 16px; }
+.help-topic > :last-child:not(summary) { margin-bottom: 16px; }
+.help-topic ol, .help-topic ul { padding-left: 20px; margin-top: 0; }
+.help-topic li { margin: 0 0 8px; line-height: 1.45; }

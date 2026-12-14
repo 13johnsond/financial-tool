@@ -1,0 +1,185 @@
+/**
+ * Help: a short how-to guide, one collapsible section per task.
+ * Keep each step short and name buttons exactly as they appear in the app.
+ * When a feature changes (for example statement import), update its section here too.
+ */
+import type { FeatureModule } from '../lib/module';
+import { fill, h } from '../lib/dom';
+import { t } from '../lib/i18n';
+import { isIOS, isStandalone } from '../lib/install';
+
+interface Topic {
+  id: string;
+  title: string;
+  intro?: string;
+  /** Numbered steps. */
+  steps?: string[];
+  /** Bullet points. */
+  points?: string[];
+  note?: string;
+  /** A button that opens the screen being described. */
+  link?: { label: string; view: string };
+}
+
+function topics(): Topic[] {
+  return [
+    {
+      id: 'install-iphone',
+      title: t('Install on iPhone'),
+      steps: [
+        t('Open the app’s link in Safari.'),
+        t('Tap the Share button (square with an arrow).'),
+        t('Choose “Add to Home Screen”, then Add.'),
+        t('From now on, open the app from its icon on your Home Screen.'),
+      ],
+      note: t('Installing keeps your data safer: iPhone can clear data for websites you have not opened in a while, but not for apps on your Home Screen.'),
+    },
+    {
+      id: 'install-other',
+      title: t('Install on Android or a computer'),
+      points: [
+        t('Android: open the link in Chrome, tap the ⋮ menu and choose “Install app” or “Add to Home screen”.'),
+        t('Windows, Mac or Linux: open the link in Chrome or Edge and click the install icon at the right of the address bar.'),
+        t('Mac with Safari: choose File > Add to Dock.'),
+      ],
+      note: t('Each phone or computer keeps its own separate copy of your data. To move your data, use a backup (see below).'),
+    },
+    {
+      id: 'lock',
+      title: t('Lock the app with Face ID'),
+      steps: [
+        t('Go to More > Settings & backup > App lock.'),
+        t('Tap “Turn on passcode lock” and choose 4 to 8 numbers.'),
+        t('Switch on “Unlock with Face ID” (or Touch ID / fingerprint).'),
+        t('Under “Lock again”, choose how soon the app locks after you leave it.'),
+      ],
+      note: t('If you forget the passcode, the only way back in is to erase the app and restore a backup.'),
+      link: { label: t('Open Settings'), view: 'settings' },
+    },
+    {
+      id: 'accounts',
+      title: t('Add your accounts'),
+      steps: [
+        t('Open the Accounts tab and tap “+ Add”.'),
+        t('Pick the type (checking, savings, credit card, investment, loan…), give it a name and choose its currency.'),
+        t('Enter today’s balance. For credit cards, add the APR, credit limit, minimum payment and due day from your statement.'),
+      ],
+      note: t('You can have as many bank, investment and card accounts as you like, in different currencies.'),
+      link: { label: t('Open Accounts'), view: 'accounts' },
+    },
+    {
+      id: 'income',
+      title: t('Add your income'),
+      steps: [
+        t('Open the Income tab and add each paycheck or other income.'),
+        t('Enter the amount you get each time and how often you are paid.'),
+        t('Choose take-home (after tax) if you can: it makes budgets and forecasts more accurate.'),
+      ],
+      link: { label: t('Open Income'), view: 'income' },
+    },
+    {
+      // Update these steps when accounts are created from statements.
+      id: 'import',
+      title: t('Import a bank or card statement'),
+      intro: t('A PDF downloaded from your bank’s website or app works best. Scanned PDFs and photos of paper statements work too.'),
+      steps: [
+        t('Go to More > Import and pick the account the statement belongs to.'),
+        t('For a PDF, choose the file under “PDF statements”.'),
+        t('For paper, go to “Photos or scans of a paper statement” and tap “Take a photo” (or “Choose photos”). Add one photo per page with “Add another page”, then tap “Read”.'),
+        t('Check the review screen: a ✓ means every amount adds up to the statement’s balances, and highlighted rows were hard to read. Tap an amount to switch money in / out, untick anything you want to skip.'),
+        t('Tap “Save transactions”. You can also update the account balance to the statement’s closing balance.'),
+      ],
+      points: [
+        t('US, Spanish and Mexican statements are recognized automatically.'),
+        t('For photos, lay the page flat in good light and fill the screen with it.'),
+        t('The first scan takes a little longer while the app gets its scan reader ready (about 7 MB, once).'),
+        t('Password-protected PDFs work: the app asks for the password.'),
+        t('Transactions you already imported are marked, so nothing is counted twice.'),
+      ],
+      note: t('Statements and photos are read on your device and never uploaded.'),
+      link: { label: t('Open Import'), view: 'import' },
+    },
+    {
+      id: 'budget',
+      title: t('Set a budget'),
+      steps: [
+        t('Open the Budget tab and tap “Edit budgets”.'),
+        t('Enter a monthly amount for each category. Fixed costs (rent, phone, insurance) stay the same each month; variable costs (groceries, eating out) change.'),
+        t('Come back any time: “Over budget” and “Room to spend” show how this month is going. Use ‹ and › to see other months.'),
+      ],
+      link: { label: t('Open Budget'), view: 'budget' },
+    },
+    {
+      id: 'recategorize',
+      title: t('Fix a wrong category'),
+      steps: [
+        t('On the Budget tab, tap a category to see its transactions.'),
+        t('Use the menu next to a transaction to pick the right category.'),
+        t('Choose “Just this one”, or move all similar transactions and remember it for future imports.'),
+      ],
+      note: t('Zelle, Venmo and Bizum payments start in Transfers, which do not count as spending. If one was really a purchase or a bill, move it to a spending category.'),
+    },
+    {
+      id: 'tools',
+      title: t('Planning tools'),
+      intro: t('Find these under More:'),
+      points: [
+        t('Forecast: your balances month by month, based on your income, bills and spending.'),
+        t('Card payoff plan: how fast your cards are paid off with a monthly amount, and how much interest you save.'),
+        t('Balance transfer: whether moving a card balance to a 0% offer is worth the fee.'),
+        t('Card interest: how much interest a card balance costs you.'),
+        t('Rent calculator: how much rent fits your income.'),
+        t('Currency converter: convert between currencies with downloaded or your own rates.'),
+      ],
+      link: { label: t('Open More'), view: 'more' },
+    },
+    {
+      id: 'backup',
+      title: t('Back up and move to a new phone'),
+      steps: [
+        t('Go to More > Settings & backup.'),
+        t('Type a passphrase (recommended) and tap “Save backup file”. Keep the file somewhere safe, such as iCloud Drive or a computer.'),
+        t('On the new phone or computer, install the app, then tap “Restore from file” and pick the backup.'),
+      ],
+      note: t('Deleting the app from your Home Screen also deletes its data. Save a backup first.'),
+      link: { label: t('Open Settings'), view: 'settings' },
+    },
+    {
+      id: 'privacy',
+      title: t('Your privacy'),
+      points: [
+        t('All your data is stored only in this app on this device.'),
+        t('There is no account, no server, no ads and no analytics. The app is blocked from sending data anywhere.'),
+        t('PDF statements are read on this device and never uploaded.'),
+        t('The only thing the app can download is public currency exchange rates, and only if you turn that on in Settings. Those requests contain no personal information.'),
+      ],
+      note: t('Not even the people who made the app can see your data.'),
+    },
+  ];
+}
+
+function topicCard(tp: Topic, open: boolean, go: (id: string) => void): HTMLElement {
+  return h('details', { class: 'card help-topic', id: `help-${tp.id}`, open },
+    h('summary', {}, tp.title),
+    tp.intro ? h('p', { class: 'small' }, tp.intro) : null,
+    tp.steps ? h('ol', { class: 'help-steps' }, tp.steps.map((s) => h('li', {}, s))) : null,
+    tp.points ? h('ul', { class: 'help-points' }, tp.points.map((s) => h('li', {}, s))) : null,
+    tp.note ? h('p', { class: 'small muted' }, tp.note) : null,
+    tp.link ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => go(tp.link!.view) }, tp.link.label)) : null);
+}
+
+export const helpView: FeatureModule = {
+  id: 'help',
+  get title() { return t('Help'); },
+  icon: '❓',
+  placement: 'more',
+  render(root, ctx) {
+    // Not installed yet: open the install steps for this device.
+    const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : 'install-other';
+    fill(root,
+      h('header', { class: 'page-head' }, h('button', { class: 'icon-btn', 'aria-label': t('Back'), onclick: () => ctx.go('more') }, '‹'), h('h1', {}, t('Help'))),
+      h('p', { class: 'small muted help-intro' }, t('A short guide to each part of the app. Tap a topic to open it.')),
+      ...topics().map((tp) => topicCard(tp, tp.id === openFirst, ctx.go)),
+    );
+  },
+};
