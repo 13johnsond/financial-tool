@@ -7,6 +7,9 @@ All data stays in the browser's on-device storage (IndexedDB). No server, no acc
 - **Content-Security-Policy** in `index.html` blocks every network request except the app's own files and
   `https://api.frankfurter.dev` (public exchange rates, only fetched if the user turns it on in Settings).
 - No third-party scripts, fonts or CDNs. Everything is bundled.
+- Scanned PDFs and phone photos are read with Tesseract (OCR) running on the device. Its engine and the
+  English + Spanish language files are served from the app's own `ocr/` folder (copied from node_modules by
+  `scripts/ocrAssets.ts`), downloaded only the first time someone reads a scan, then kept for offline use.
 - User text is only ever inserted with `textContent` (see `src/lib/dom.ts`), never `innerHTML`.
 - Backups are files the user saves themselves, optionally encrypted with a passphrase (AES-256-GCM, PBKDF2 600k).
 - The host that serves the app files sees who downloads the app (like any website) but never any financial data.
