@@ -4,27 +4,32 @@
  */
 import type { Category, CategoryRule, ID, Transaction } from '../../lib/types';
 
-/** Starter categories. Budgets start at 0 so the user sets their own. GUESS: this list; easy to edit. */
+/** Starter categories, in the order Dylan chose. Budgets start at 0 so the user sets their own. */
 export const DEFAULT_CATEGORIES: Omit<Category, 'monthlyBudget'>[] = [
-  { id: 'cat-rent', name: 'Rent / Mortgage', kind: 'fixed' },
-  { id: 'cat-utilities', name: 'Utilities', kind: 'fixed' },
-  { id: 'cat-phone-internet', name: 'Phone & Internet', kind: 'fixed' },
-  { id: 'cat-insurance', name: 'Insurance', kind: 'fixed' },
-  { id: 'cat-subscriptions', name: 'Subscriptions', kind: 'fixed' },
+  // Fixed expenses
   { id: 'cat-loans', name: 'Loan Payments', kind: 'fixed' },
+  { id: 'cat-insurance', name: 'Insurance', kind: 'fixed' },
+  { id: 'cat-phone-internet', name: 'Phone & Internet', kind: 'fixed' },
+  { id: 'cat-rent', name: 'Rent', kind: 'fixed' },
+  { id: 'cat-subscriptions', name: 'Subscriptions', kind: 'fixed' },
+  { id: 'cat-utilities', name: 'Utilities', kind: 'fixed' },
+  // Transfers (not spending)
+  { id: 'cat-card-payment', name: 'Credit Card Payments', kind: 'transfer' },
+  { id: 'cat-transfer', name: 'Transfers', kind: 'transfer' },
+  // Variable expenses
+  { id: 'cat-interest', name: 'Interest Payments', kind: 'variable' },
+  { id: 'cat-fees', name: 'Fees', kind: 'variable' },
+  { id: 'cat-dining', name: 'Food & Drink', kind: 'variable' },
   { id: 'cat-groceries', name: 'Groceries', kind: 'variable' },
-  { id: 'cat-dining', name: 'Dining & Coffee', kind: 'variable' },
-  { id: 'cat-transport', name: 'Gas & Transport', kind: 'variable' },
   { id: 'cat-shopping', name: 'Shopping', kind: 'variable' },
-  { id: 'cat-entertainment', name: 'Entertainment', kind: 'variable' },
-  { id: 'cat-health', name: 'Health', kind: 'variable' },
   { id: 'cat-travel', name: 'Travel', kind: 'variable' },
-  { id: 'cat-personal', name: 'Personal Care', kind: 'variable' },
+  { id: 'cat-transport', name: 'Gas & Transport', kind: 'variable' },
   { id: 'cat-gifts', name: 'Gifts & Donations', kind: 'variable' },
-  { id: 'cat-fees', name: 'Fees & Interest', kind: 'variable' },
+  { id: 'cat-health', name: 'Health/Fitness', kind: 'variable' },
+  { id: 'cat-entertainment', name: 'Entertainment', kind: 'variable' },
   { id: 'cat-other', name: 'Other', kind: 'variable' },
+  // Money in
   { id: 'cat-income', name: 'Income', kind: 'income' },
-  { id: 'cat-transfer', name: 'Transfers & Card Payments', kind: 'transfer' },
 ];
 
 export const UNCATEGORIZED_ID: ID = 'cat-other';
@@ -32,11 +37,14 @@ export const UNCATEGORIZED_ID: ID = 'cat-other';
 /** Built-in keyword rules. Matched against the normalized description. Order matters: first hit wins. */
 export const BUILTIN_KEYWORDS: [string, ID][] = [
   // Transfers first so "PAYMENT THANK YOU" is not read as income or a bill.
-  ['payment thank you', 'cat-transfer'], ['autopay', 'cat-transfer'], ['online transfer', 'cat-transfer'],
+  ['payment thank you', 'cat-card-payment'], ['automatic payment', 'cat-card-payment'], ['autopay', 'cat-card-payment'],
+  ['crd epay', 'cat-card-payment'], ['card payment', 'cat-card-payment'], ['card pmt', 'cat-card-payment'], ['payment received', 'cat-card-payment'],
+  ['chase credit crd', 'cat-card-payment'], ['applecard', 'cat-card-payment'], ['amex epayment', 'cat-card-payment'], ['capital one mobile pmt', 'cat-card-payment'],
+  ['online transfer', 'cat-transfer'],
   ['transfer to', 'cat-transfer'], ['transfer from', 'cat-transfer'], ['zelle', 'cat-transfer'],
-  ['venmo', 'cat-transfer'], ['bizum', 'cat-transfer'], ['cash app', 'cat-transfer'], ['crd epay', 'cat-transfer'], ['card payment', 'cat-transfer'],
+  ['venmo', 'cat-transfer'], ['bizum', 'cat-transfer'], ['cash app', 'cat-transfer'],
   ['payroll', 'cat-income'], ['direct dep', 'cat-income'], ['salary', 'cat-income'], ['interest paid', 'cat-income'],
-  ['interest charge', 'cat-fees'], ['finance charge', 'cat-fees'], ['late fee', 'cat-fees'], ['annual fee', 'cat-fees'],
+  ['interest charge', 'cat-interest'], ['finance charge', 'cat-interest'], ['purchase interest', 'cat-interest'], ['interest on', 'cat-interest'], ['late fee', 'cat-fees'], ['annual fee', 'cat-fees'],
   ['overdraft', 'cat-fees'], ['service fee', 'cat-fees'], ['atm fee', 'cat-fees'], ['foreign transaction', 'cat-fees'],
   ['rent', 'cat-rent'], ['mortgage', 'cat-rent'], ['property mgmt', 'cat-rent'], ['apartments', 'cat-rent'],
   ['electric', 'cat-utilities'], ['energy', 'cat-utilities'], ['water', 'cat-utilities'], ['gas co', 'cat-utilities'],
@@ -48,7 +56,8 @@ export const BUILTIN_KEYWORDS: [string, ID][] = [
   ['netflix', 'cat-subscriptions'], ['spotify', 'cat-subscriptions'], ['hulu', 'cat-subscriptions'],
   ['disney plus', 'cat-subscriptions'], ['disney+', 'cat-subscriptions'], ['apple.com/bill', 'cat-subscriptions'],
   ['icloud', 'cat-subscriptions'], ['youtube premium', 'cat-subscriptions'], ['amazon prime', 'cat-subscriptions'],
-  ['patreon', 'cat-subscriptions'], ['gym', 'cat-subscriptions'], ['planet fitness', 'cat-subscriptions'],
+  ['patreon', 'cat-subscriptions'],
+  ['gym', 'cat-health'], ['planet fitness', 'cat-health'], ['equinox', 'cat-health'], ['crossfit', 'cat-health'], ['peloton', 'cat-health'], ['fitness', 'cat-health'],
   ['student loan', 'cat-loans'], ['navient', 'cat-loans'], ['nelnet', 'cat-loans'], ['sallie mae', 'cat-loans'], ['auto loan', 'cat-loans'],
   ['whole foods', 'cat-groceries'], ['trader joe', 'cat-groceries'], ['safeway', 'cat-groceries'], ['kroger', 'cat-groceries'],
   ['aldi', 'cat-groceries'], ['publix', 'cat-groceries'], ['wegmans', 'cat-groceries'], ['heb', 'cat-groceries'],
@@ -65,7 +74,7 @@ export const BUILTIN_KEYWORDS: [string, ID][] = [
   ['cvs', 'cat-health'], ['walgreens', 'cat-health'], ['pharmacy', 'cat-health'], ['dental', 'cat-health'], ['medical', 'cat-health'],
   ['airline', 'cat-travel'], ['delta air', 'cat-travel'], ['united', 'cat-travel'], ['southwest', 'cat-travel'],
   ['airbnb', 'cat-travel'], ['hotel', 'cat-travel'], ['marriott', 'cat-travel'], ['hilton', 'cat-travel'], ['expedia', 'cat-travel'],
-  ['salon', 'cat-personal'], ['barber', 'cat-personal'], ['sephora', 'cat-personal'], ['ulta', 'cat-personal'],
+  ['salon', 'cat-shopping'], ['barber', 'cat-shopping'], ['sephora', 'cat-shopping'], ['ulta', 'cat-shopping'],
   ['donation', 'cat-gifts'], ['gofundme', 'cat-gifts'], ['charity', 'cat-gifts'],
 ];
 
@@ -74,11 +83,12 @@ export const BUILTIN_KEYWORDS: [string, ID][] = [
  * descriptions are folded (accents removed) before matching. Transfers first, as above.
  */
 export const BUILTIN_KEYWORDS_ES_MX: [string, ID][] = [
-  ['traspaso', 'cat-transfer'], ['transferencia', 'cat-transfer'], ['spei enviado', 'cat-transfer'],
-  ['pago tarjeta', 'cat-transfer'], ['pago a tarjeta', 'cat-transfer'], ['pago recibido', 'cat-transfer'],
-  ['pago de tarjeta', 'cat-transfer'], ['su pago', 'cat-transfer'], ['retiro cajero', 'cat-transfer'], ['reintegro cajero', 'cat-transfer'],
+  ['traspaso a tarjeta', 'cat-card-payment'], ['pago tarjeta', 'cat-card-payment'], ['pago a tarjeta', 'cat-card-payment'], ['pago recibido', 'cat-card-payment'],
+  ['pago de tarjeta', 'cat-card-payment'], ['su pago', 'cat-card-payment'], ['liquidacion tarjeta', 'cat-card-payment'],
+  ['traspaso', 'cat-transfer'], ['transferencia', 'cat-transfer'], ['spei enviado', 'cat-transfer'], ['retiro cajero', 'cat-transfer'], ['reintegro cajero', 'cat-transfer'],
   ['nomina', 'cat-income'], ['spei recibido', 'cat-income'], ['abono de sueldo', 'cat-income'], ['sueldo', 'cat-income'],
-  ['comision', 'cat-fees'], ['intereses', 'cat-fees'], ['iva comision', 'cat-fees'], ['anualidad', 'cat-fees'],
+  ['intereses', 'cat-interest'], ['interes ordinario', 'cat-interest'],
+  ['comision', 'cat-fees'], ['iva comision', 'cat-fees'], ['anualidad', 'cat-fees'],
   ['alquiler', 'cat-rent'], ['arrendamiento', 'cat-rent'], ['hipoteca', 'cat-rent'], ['renta depto', 'cat-rent'], ['pago de renta', 'cat-rent'],
   ['iberdrola', 'cat-utilities'], ['endesa', 'cat-utilities'], ['naturgy', 'cat-utilities'], ['repsol luz', 'cat-utilities'],
   ['cfe', 'cat-utilities'], ['canal de isabel', 'cat-utilities'], ['aguas de', 'cat-utilities'], ['sacmex', 'cat-utilities'], ['gas natural', 'cat-utilities'],
@@ -103,7 +113,8 @@ export const BUILTIN_KEYWORDS_ES_MX: [string, ID][] = [
   ['farmacia', 'cat-health'], ['farmacias', 'cat-health'], ['similares', 'cat-health'], ['clinica', 'cat-health'], ['hospital', 'cat-health'], ['dentista', 'cat-health'],
   ['vuelo', 'cat-travel'], ['iberia', 'cat-travel'], ['vueling', 'cat-travel'], ['ryanair', 'cat-travel'], ['aeromexico', 'cat-travel'],
   ['volaris', 'cat-travel'], ['viva aerobus', 'cat-travel'], ['ado ', 'cat-travel'], ['hotel', 'cat-travel'], ['booking', 'cat-travel'],
-  ['peluqueria', 'cat-personal'], ['barberia', 'cat-personal'], ['estetica', 'cat-personal'],
+  ['gimnasio', 'cat-health'], ['smart fit', 'cat-health'], ['basic-fit', 'cat-health'], ['sports world', 'cat-health'],
+  ['peluqueria', 'cat-shopping'], ['barberia', 'cat-shopping'], ['estetica', 'cat-shopping'],
   ['donativo', 'cat-gifts'], ['donacion', 'cat-gifts'], ['cruz roja', 'cat-gifts'],
 ];
 

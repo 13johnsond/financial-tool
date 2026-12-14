@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,7 +8,10 @@ import { parseStatement, parseMoney } from '../src/modules/import-budget/parseSt
 import { categorize, normalizeMerchant, recategorize, suggestRuleText, DEFAULT_CATEGORIES } from '../src/modules/import-budget/categorize.ts';
 import { buildImport } from '../src/modules/import-budget/importStatement.ts';
 import { summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
-import type { Category, Transaction } from '../src/lib/types.ts';
+import type { Category, CategoryRule, Transaction } from '../src/lib/types.ts';
+import { migrateCategories } from '../src/modules/import-budget/categoryMigration.ts';
+import { ensureCategories, repoFromDb } from '../src/modules/import-budget/repo.ts';
+import { DB } from '../src/lib/db.ts';
 
 // Small expect() over node:assert so these tests read like the originals.
 function subset(actual: unknown, expected: Record<string, unknown>): void {
@@ -160,7 +164,7 @@ describe('categorize', () => {
   it('uses keywords, without false hits on short words', () => {
     expect(categorize('RENT - OAK APARTMENTS', -1, []).categoryId).toBe('cat-rent');
     expect(categorize('CHECKCARD 1124 PARENTS GIFT SHOP', -1, []).categoryId).toBe('cat-other');
-    expect(categorize('PAYMENT THANK YOU', 50000, []).categoryId).toBe('cat-transfer');
+    expect(categorize('PAYMENT THANK YOU', 50000, []).categoryId).toBe('cat-card-payment');
     expect(categorize('ACME CORP PAYROLL', 1, []).categoryId).toBe('cat-income');
     expect(categorize('SOME EMPLOYER', 100, []).categoryId).toBe('cat-income');
   });
@@ -188,7 +192,7 @@ describe('Spanish and Mexican categories', () => {
       ['Nómina ACME España SL', 1, 'cat-income'], ['Compra tarj. MERCADONA VALENCIA', -1, 'cat-groceries'],
       ['Recibo alquiler piso', -1, 'cat-rent'], ['Comisión mantenimiento', -1, 'cat-fees'], ['Recibo Iberdrola', -1, 'cat-utilities'],
       ['SPEI RECIBIDO NOMINA', 1, 'cat-income'], ['OXXO GAS PEMEX 4421', -1, 'cat-transport'], ['TELCEL PAGO RECURRENTE', -1, 'cat-phone-internet'],
-      ['CFE SUMINISTRADOR', -1, 'cat-utilities'], ['SORIANA HIPER 233', -1, 'cat-groceries'], ['TRASPASO A TARJETA', -1, 'cat-transfer'],
+      ['CFE SUMINISTRADOR', -1, 'cat-utilities'], ['SORIANA HIPER 233', -1, 'cat-groceries'], ['TRASPASO A TARJETA', -1, 'cat-card-payment'],
       ['RAPPI RESTAURANTE', -1, 'cat-dining'], ['DECLARACION RENTA AEAT', -1, 'cat-other'],
     ];
     for (const [d, a, c] of cases) expect([d, categorize(d, a, []).categoryId]).toEqual([d, c]);
@@ -406,5 +410,72 @@ describe('Chase-style card statement', () => {
       expect(by['AMAZON.COM']).toBe(-4175);
       expect(p.reconciliation?.ok).toBe(true);
     }
+  });
+});
+
+describe('starter categories (Dec 2026 list)', () => {
+  it('has the agreed groups and order', () => {
+    const by = (k: string) => DEFAULT_CATEGORIES.filter((c) => c.kind === k).map((c) => c.name);
+    expect(by('fixed')).toEqual(['Loan Payments', 'Insurance', 'Phone & Internet', 'Rent', 'Subscriptions', 'Utilities']);
+    expect(by('transfer')).toEqual(['Credit Card Payments', 'Transfers']);
+    expect(by('variable')).toEqual(['Interest Payments', 'Fees', 'Food & Drink', 'Groceries', 'Shopping', 'Travel', 'Gas & Transport', 'Gifts & Donations', 'Health/Fitness', 'Entertainment', 'Other']);
+  });
+  it('sorts card payments, interest, transfers and gyms into the new categories', () => {
+    const c = (d: string, a = -1) => categorize(d, a, []).categoryId;
+    expect(c('AUTOMATIC PAYMENT - THANK YOU', 50000)).toBe('cat-card-payment');
+    expect(c('CHASE CREDIT CRD AUTOPAY')).toBe('cat-card-payment');
+    expect(c('PURCHASE INTEREST CHARGE')).toBe('cat-interest');
+    expect(c('INTERESES ORDINARIOS')).toBe('cat-interest');
+    expect(c('LATE FEE')).toBe('cat-fees');
+    expect(c('ZELLE TO SAM')).toBe('cat-transfer');
+    expect(c('BIZUM ENVIADO A LUCIA')).toBe('cat-transfer');
+    expect(c('PLANET FITNESS')).toBe('cat-health');
+    expect(c('STARBUCKS')).toBe('cat-dining');
+  });
+});
+
+describe('moving saved categories to the new list', () => {
+  const old = (id: string, name: string, kind: Category['kind'], monthlyBudget = 0): Category => ({ id, name, kind, monthlyBudget });
+  const tx = (id: string, description: string, categoryId: string, amount = -100): Transaction =>
+    ({ id, accountId: 'a', date: '2026-11-01', description, amount, categoryId, source: 'pdf', createdAt: '', updatedAt: '' });
+  it('renames untouched starters, adds new ones, retires Personal Care into Shopping, splits payments and interest', () => {
+    const categories = [
+      old('cat-rent', 'Rent / Mortgage', 'fixed', 120000), old('cat-dining', 'Restaurantes y café', 'variable'),
+      old('cat-health', 'Doctor', 'variable'), old('cat-fees', 'Fees & Interest', 'variable', 2000),
+      old('cat-transfer', 'Transfers & Card Payments', 'transfer'), old('cat-personal', 'Personal Care', 'variable', 5000),
+      old('cat-shopping', 'Shopping', 'variable', 10000), old('my-pets', 'Pets', 'variable', 3000),
+    ];
+    const transactions = [
+      tx('1', 'PAYMENT THANK YOU', 'cat-transfer', 50000), tx('2', 'ZELLE TO SAM', 'cat-transfer'),
+      tx('3', 'INTEREST CHARGE ON PURCHASES', 'cat-fees'), tx('4', 'LATE FEE', 'cat-fees'),
+      tx('5', 'SEPHORA', 'cat-personal'), tx('6', 'AUTOPAY', 'cat-transfer', 20000), tx('7', 'PETCO', 'my-pets'),
+    ];
+    const rules: CategoryRule[] = [{ id: 'r1', match: 'barber joe', categoryId: 'cat-personal' }, { id: 'r2', match: 'petco', categoryId: 'my-pets' }];
+    const m = migrateCategories({ categories, transactions, rules, manualIds: new Set(['6']), now: 'now' });
+    const cat = (id: string) => m.categories.find((c) => c.id === id);
+    expect(cat('cat-rent')).toMatchObject({ name: 'Rent', monthlyBudget: 120000 });
+    expect(cat('cat-dining')?.name).toBe('Food & Drink');
+    expect(cat('cat-health')).toBeUndefined(); // the user renamed it: left alone
+    expect(cat('cat-fees')).toMatchObject({ name: 'Fees', monthlyBudget: 2000 });
+    expect(cat('cat-transfer')?.name).toBe('Transfers');
+    expect(cat('cat-card-payment')).toMatchObject({ kind: 'transfer', monthlyBudget: 0 });
+    expect(cat('cat-interest')).toMatchObject({ kind: 'variable' });
+    expect(cat('cat-personal')).toMatchObject({ archived: true, monthlyBudget: 0 });
+    expect(cat('cat-shopping')?.monthlyBudget).toBe(15000);
+    expect(cat('my-pets')).toBeUndefined();
+    expect(Object.fromEntries(m.transactions.map((t) => [t.id, t.categoryId]))).toEqual({ 1: 'cat-card-payment', 3: 'cat-interest', 5: 'cat-shopping' });
+    expect(m.rules).toEqual([{ id: 'r1', match: 'barber joe', categoryId: 'cat-shopping' }]);
+  });
+  it('runs once and keeps custom categories (through the repo)', async () => {
+    const db = await DB.open(indexedDB, `cats-${Math.random()}`);
+    const repo = repoFromDb(db);
+    await repo.putCategories([old('cat-rent', 'Rent / Mortgage', 'fixed'), old('my-pets', 'Pets', 'variable')]);
+    const after = await ensureCategories(repo);
+    expect(after.find((c) => c.id === 'cat-rent')?.name).toBe('Rent');
+    expect(after.some((c) => c.id === 'my-pets')).toBe(true);
+    expect(after.filter((c) => !c.archived).length).toBe(DEFAULT_CATEGORIES.length + 1);
+    await repo.putCategories([{ ...after.find((c) => c.id === 'cat-rent')!, name: 'Rent / Mortgage' }]);
+    expect((await ensureCategories(repo)).find((c) => c.id === 'cat-rent')?.name).toBe('Rent / Mortgage'); // not migrated twice
+    db.close();
   });
 });

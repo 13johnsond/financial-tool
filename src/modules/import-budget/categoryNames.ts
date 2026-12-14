@@ -11,25 +11,26 @@ import { DEFAULT_CATEGORIES } from './categorize';
 /** Starter category id -> name in the current language. */
 function localNames(): Record<string, string> {
   return {
-    'cat-rent': t('Rent / Mortgage'),
-    'cat-utilities': t('Utilities'),
-    'cat-phone-internet': t('Phone & Internet'),
-    'cat-insurance': t('Insurance'),
-    'cat-subscriptions': t('Subscriptions'),
     'cat-loans': t('Loan Payments'),
+    'cat-insurance': t('Insurance'),
+    'cat-phone-internet': t('Phone & Internet'),
+    'cat-rent': t('Rent'),
+    'cat-subscriptions': t('Subscriptions'),
+    'cat-utilities': t('Utilities'),
+    'cat-card-payment': t('Credit Card Payments'),
+    'cat-transfer': t('Transfers'),
+    'cat-interest': t('Interest Payments'),
+    'cat-fees': t('Fees'),
+    'cat-dining': t('Food & Drink'),
     'cat-groceries': t('Groceries'),
-    'cat-dining': t('Dining & Coffee'),
-    'cat-transport': t('Gas & Transport'),
     'cat-shopping': t('Shopping'),
-    'cat-entertainment': t('Entertainment'),
-    'cat-health': t('Health'),
     'cat-travel': t('Travel'),
-    'cat-personal': t('Personal Care'),
+    'cat-transport': t('Gas & Transport'),
     'cat-gifts': t('Gifts & Donations'),
-    'cat-fees': t('Fees & Interest'),
+    'cat-health': t('Health/Fitness'),
+    'cat-entertainment': t('Entertainment'),
     'cat-other': t('Other'),
     'cat-income': t('Income'),
-    'cat-transfer': t('Transfers & Card Payments'),
   };
 }
 
@@ -44,9 +45,13 @@ export function categoryName(c: Pick<Category, 'id' | 'name'>, names = localName
   return c.name === en || c.name === ES[en] ? local : c.name;
 }
 
+const ORDER = new Map(DEFAULT_CATEGORIES.map((c, i) => [c.id, i]));
+
+/** Names in the app language, starter categories in their set order, then the user's own by name. */
 export function localizeCategories<C extends Category>(list: C[]): C[] {
   const names = localNames();
-  return list.map((c) => ({ ...c, name: categoryName(c, names) }));
+  return list.map((c) => ({ ...c, name: categoryName(c, names) }))
+    .sort((a, b) => (ORDER.get(a.id) ?? 1e3) - (ORDER.get(b.id) ?? 1e3) || a.name.localeCompare(b.name));
 }
 
 /** Starter categories to save on first run, named in the current language. */

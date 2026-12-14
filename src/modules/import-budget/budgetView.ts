@@ -262,7 +262,7 @@ function editBudgets(ctx: AppContext, repo: StatementsRepo, categories: Category
       });
       const del = h('button', { type: 'button', 'aria-label': t('Hide {category}', { category: c.name }) }, '✕');
       del.addEventListener('click', () => { c.archived = true; draft.splice(draft.indexOf(c), 1); hidden.push(c); drawRows(); });
-      list.append(h('div', { class: 'st-row' }, name, kind, amt, del));
+      list.append(h('div', { class: 'st-row st-cat-edit' }, name, kind, amt, del));
     }
   };
   const hidden: Category[] = [];
