@@ -53,8 +53,10 @@ export const homeView: FeatureModule = {
             h('h2', {}, t('Welcome')),
             h('p', {}, t('Everything you enter is saved only on this device. Nothing is uploaded, and there are no accounts, ads or tracking.')),
             baseCurrencyPicker(),
+            h('p', { class: 'muted' }, t('Importing a statement adds its account for you.')),
             h('div', { class: 'actions' },
-              h('button', { class: 'btn primary', onclick: () => ctx.go('accounts') }, t('Add an account')),
+              h('button', { class: 'btn primary', onclick: () => ctx.go('import') }, t('Import a statement')),
+              h('button', { class: 'btn', onclick: () => ctx.go('accounts') }, t('Add an account')),
               h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income')),
               h('button', { class: 'btn', onclick: () => ctx.go('help') }, t('How it works'))))
         : h('section', { class: 'card stats' },

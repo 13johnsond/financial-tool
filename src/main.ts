@@ -137,6 +137,20 @@ async function start() {
     immediate: true,
     onNeedRefresh() {},
     onOfflineReady() { ctx.toast(t('Ready to work offline')); },
+    // An app on the iPhone Home Screen is often resumed, not restarted, so it would only look for
+    // updates after being closed from the app switcher. Check again whenever it comes back to the
+    // screen (at most every 10 minutes) and every hour while open. A new version then loads by itself.
+    onRegisteredSW(_url, reg) {
+      if (!reg) return;
+      let last = Date.now();
+      const check = () => {
+        if (!navigator.onLine || Date.now() - last < 10 * 60_000) return;
+        last = Date.now();
+        reg.update().catch(() => {});
+      };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(() => { last = 0; check(); }, 60 * 60_000);
+    },
   });
 }
 
