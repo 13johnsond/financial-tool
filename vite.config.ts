@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { ocrAssets } from './scripts/ocrAssets';
 
 // Relative base so the built app works from any folder or host (GitHub Pages, Netlify, a USB stick served locally...).
 export default defineConfig({
@@ -7,6 +8,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.1.0') },
   build: { target: 'es2020', sourcemap: false },
   plugins: [
+    ocrAssets(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false, // registered manually in src/main.ts
@@ -29,10 +31,19 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,mjs,wasm}'],
+        // The scan reader (~7 MB) is not part of the install; it is downloaded from this app's own site
+        // the first time someone reads a scan or photo, then kept for offline use.
+        globIgnores: ['ocr/**'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
         // Never cache anything cross-origin (exchange rates are cached by the app itself, in IndexedDB).
-        runtimeCaching: [],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.includes('/ocr/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'ocr-v7', expiration: { maxEntries: 10 } },
+          },
+        ],
       },
     }),
   ],

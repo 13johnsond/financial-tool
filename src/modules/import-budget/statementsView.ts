@@ -53,7 +53,13 @@ async function draw(root: HTMLElement, ctx: AppContext, repo: StatementsRepo): P
             h('button', { type: 'button', onclick: () => viewFile(repo, b) }, t('View')),
             h('button', { type: 'button', onclick: async () => {
               const f = await repo.statementFile(b.id);
-              if (f) await saveFile(f.fileName, new Blob([f.data], { type: f.mimeType }), f.mimeType);
+              if (!f) return;
+              const all = [{ mimeType: f.mimeType, data: f.data }, ...(f.pages ?? [])];
+              for (const [i, p] of all.entries()) {
+                const ext = p.mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'bin';
+                const name = all.length > 1 || !/\.\w+$/.test(f.fileName) ? `${f.fileName.replace(/[\\/:*?"<>|]/g, '-')}${all.length > 1 ? ` (${i + 1})` : ''}.${ext}` : f.fileName;
+                if (await saveFile(name, new Blob([p.data], { type: p.mimeType }), p.mimeType) === 'cancelled') break;
+              }
             } }, t('Save a copy')),
             h('button', { type: 'button', class: 'st-link', onclick: async () => {
               if (!window.confirm(t('Delete the stored copy of {file}? Its transactions stay.', { file: b.fileName }))) return;
@@ -80,10 +86,12 @@ async function viewFile(repo: StatementsRepo, b: ImportBatch): Promise<void> {
   const body = h('div', { class: 'st-viewer' });
   const s = sheet(f.fileName, body);
   if (f.mimeType.startsWith('image/')) {
-    const url = URL.createObjectURL(new Blob([f.data], { type: f.mimeType }));
-    const img = h('img', { src: url, alt: f.fileName, class: 'st-page' });
-    img.addEventListener('load', () => URL.revokeObjectURL(url));
-    body.append(img);
+    for (const [i, p] of [{ mimeType: f.mimeType, data: f.data }, ...(f.pages ?? [])].entries()) {
+      const url = URL.createObjectURL(new Blob([p.data], { type: p.mimeType }));
+      const img = h('img', { src: url, alt: t('Page {n}', { n: i + 1 }), class: 'st-pdfpage' });
+      img.addEventListener('load', () => URL.revokeObjectURL(url));
+      body.append(img);
+    }
     return;
   }
   const status = h('p', { class: 'st-muted' }, t('Loading…'));

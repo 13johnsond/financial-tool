@@ -264,3 +264,21 @@ describe('database upgrade', () => {
     db.close();
   });
 });
+
+describe('photos of a paper statement', () => {
+  it('keeps every page, in order, through a backup', async () => {
+    const { db, repo } = await freshRepo();
+    const account = acct({ id: 'p1' });
+    const page = (n: number) => new Uint8Array([n, n, n]).buffer;
+    const batch: ImportBatch = { id: 'b1', accountId: 'p1', fileName: 'Photos of statement', importedAt: 'now', transactionCount: 0 };
+    await saveImport(repo, { batch, transactions: [], account, isNew: true, decision: { kind: 'no-balance' }, applyBalance: false, today: '2026-12-15', now: 'now',
+      file: { name: 'Photos of statement', type: 'image/jpeg', data: page(1), pages: [{ mimeType: 'image/png', data: page(2) }, { mimeType: 'image/jpeg', data: page(3) }] } });
+    const backup = JSON.parse(JSON.stringify(await db.exportAll()));
+    await db.importAll(backup);
+    const f = (await repo.statementFile('b1'))!;
+    assert.equal(f.size, 9);
+    assert.deepEqual([f.data, ...f.pages!.map((p) => p.data)].map((d) => new Uint8Array(d)[0]), [1, 2, 3]);
+    assert.equal(f.pages![0]!.mimeType, 'image/png');
+    db.close();
+  });
+});

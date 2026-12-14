@@ -7,6 +7,9 @@ import { undoBalance, type BalanceDecision } from './accountBalance';
 import { fillBlanks, type DetectedAccount } from './detectAccount';
 import type { StatementsRepo } from './repo';
 
+/** The original file. Photos of a paper statement: the first photo, plus the other pages in order. */
+export interface StoredFileInput { name: string; type: string; data: ArrayBuffer; pages?: { mimeType: string; data: ArrayBuffer }[] }
+
 export interface SaveImportArgs {
   batch: ImportBatch;
   transactions: Transaction[];
@@ -17,7 +20,7 @@ export interface SaveImportArgs {
   decision: BalanceDecision;
   applyBalance: boolean;
   /** Original file to keep on the device, if the user wants copies kept. */
-  file?: { name: string; type: string; data: ArrayBuffer };
+  file?: StoredFileInput;
   today: string;
   now: string;
 }
@@ -57,7 +60,8 @@ export async function saveImport(repo: StatementsRepo, a: SaveImportArgs): Promi
   if (a.file) {
     const f: StatementFile = {
       id: batch.id, accountId: account.id, fileName: a.file.name, mimeType: a.file.type || 'application/pdf',
-      size: a.file.data.byteLength, data: a.file.data, periodStart: batch.periodStart, periodEnd: batch.periodEnd, addedAt: a.now,
+      size: a.file.data.byteLength + (a.file.pages ?? []).reduce((n, p) => n + p.data.byteLength, 0),
+      data: a.file.data, pages: a.file.pages?.length ? a.file.pages : undefined, periodStart: batch.periodStart, periodEnd: batch.periodEnd, addedAt: a.now,
     };
     await repo.putStatementFile(f);
   }

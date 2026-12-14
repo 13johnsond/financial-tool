@@ -122,6 +122,8 @@ export interface StatementFile {
   mimeType: string;
   size: number;
   data: ArrayBuffer;
+  /** Photos of a paper statement: pages 2 onwards (page 1 is `data`). */
+  pages?: { mimeType: string; data: ArrayBuffer }[];
   periodStart?: ISODate;
   periodEnd?: ISODate;
   addedAt: string;

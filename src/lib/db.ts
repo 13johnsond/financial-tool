@@ -44,10 +44,11 @@ function upgrade(db: IDBDatabase, oldVersion: number) {
 }
 
 /** Backups are JSON, so statement files travel as base64 text. */
-type BackupStatementFile = Omit<StatementFile, 'data'> & { data: string };
-const toBackup = (f: StatementFile): BackupStatementFile => ({ ...f, data: b64(f.data) });
+type BackupStatementFile = Omit<StatementFile, 'data' | 'pages'> & { data: string; pages?: { mimeType: string; data: string }[] };
+const toBackup = (f: StatementFile): BackupStatementFile => ({ ...f, data: b64(f.data), pages: f.pages?.map((p) => ({ ...p, data: b64(p.data) })) });
 function fromBackup(f: BackupStatementFile | StatementFile): StatementFile {
-  return typeof f.data === 'string' ? { ...f, data: unb64(f.data).buffer } : (f as StatementFile);
+  const buf = (d: string | ArrayBuffer) => (typeof d === 'string' ? unb64(d).buffer : d);
+  return { ...f, data: buf(f.data), pages: f.pages?.map((p) => ({ ...p, data: buf(p.data) })) } as StatementFile;
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
