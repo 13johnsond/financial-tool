@@ -115,7 +115,7 @@ export function parseMoney(token: string, decimal: '.' | ',' = '.'): MoneyToken 
 }
 
 /** Split trailing money columns off a line: "COFFEE  4.50  1,203.11" -> rest + [4.50, 1203.11]. */
-function splitTrailingAmounts(text: string, decimal: '.' | ','): { rest: string; amounts: string[] } {
+export function splitTrailingAmounts(text: string, decimal: '.' | ','): { rest: string; amounts: string[] } {
   const re = new RegExp(String.raw`(?:^|\s)(${amountSrc(decimal)})\s*$`, 'i');
   let rest = text;
   const amounts: string[] = [];
@@ -209,7 +209,7 @@ export function findDates(text: string, order: 'mdy' | 'dmy'): ISODate[] {
     .map((d) => iso(d.y!, d.m, d.d));
 }
 
-function findPeriod(lines: TextLine[], order: 'mdy' | 'dmy'): { start?: ISODate; end?: ISODate } {
+export function findPeriod(lines: TextLine[], order: 'mdy' | 'dmy'): { start?: ISODate; end?: ISODate } {
   // Drop payment due dates: they come after the period and would be mistaken for its end.
   const head = lines.filter((l) => l.page === 1).map((l) =>
     fold(l.text).replace(/(fecha limite de pago|limite de pago|payment due date|due date|vencimiento|pagar antes de)[:\s]*[^\s]+(\s+(de\s+)?[a-z]+\.?(\s+de)?\s+\d{4})?/g, ' '));
@@ -375,7 +375,7 @@ const BALANCE_LABELS: { re: RegExp; which: 'opening' | 'closing' }[] = [
 
 // ---------------------------------------------------------------- main
 
-export function parseStatement(lines: TextLine[], opts: { region?: StatementRegion } = {}): ParsedStatement {
+export function parseStatement(lines: TextLine[], opts: { region?: StatementRegion; kind?: 'bank' | 'credit-card' } = {}): ParsedStatement {
   const warnings: string[] = [];
   const detected = detectFormat(lines);
   const region = opts.region ?? detected.region;
@@ -383,7 +383,8 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
   const currency = opts.region ? ({ us: 'USD', es: 'EUR', mx: 'MXN' } as const)[opts.region] : detected.currency;
   const dec = format.decimal;
   const amountExact = new RegExp(`^${amountSrc(dec)}$`, 'i');
-  let kind = detectKind(lines);
+  // The user can say what kind of statement it is on the review screen; then it is never second-guessed.
+  let kind: StatementKind = opts.kind ?? detectKind(lines);
   const period = findPeriod(lines, format.dateOrder);
   if (!period.end) warnings.push('Could not find the statement dates, so years on transactions are a guess. Please check them.');
 
@@ -525,7 +526,7 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
   // (The printed balances cannot tell these apart: each is the mirror of the other.) A statement
   // with bank wording is read as a bank one. Otherwise pick the layout where spending is the larger
   // group: statements have far more purchases than payments or deposits.
-  if (kind !== 'credit-card') {
+  if (kind !== 'credit-card' && !opts.kind) {
     const minus = out.filter((t) => t.signBasis === 'marker' && t.amount < 0);
     const plain = out.filter((t) => t.signBasis === 'guess');
     if (minus.length && plain.length) {
@@ -550,7 +551,7 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
     if (net !== expected && net === -expected) {
       const spendingNow = out.filter((t) => t.amount < 0).length;
       const strong = out.some((t) => t.signBasis === 'column' || t.signBasis === 'balance');
-      if (strong || spendingNow * 2 >= out.length) {
+      if (!opts.kind && (strong || spendingNow * 2 >= out.length)) {
         kind = kind === 'credit-card' ? 'bank' : 'credit-card';
       } else {
         for (const t of out) { t.amount = -t.amount; if (t.confidence === 'high') t.confidence = 'medium'; }

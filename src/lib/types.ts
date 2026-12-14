@@ -45,10 +45,23 @@ export interface Account {
   minimumRule?: MinimumPaymentRule;
   /** Day of month the payment is due (1-31). */
   dueDay?: number;
+  /** Investment/retirement accounts: what the account held on its latest imported statement. */
+  holdings?: Holding[];
+  holdingsAsOf?: ISODate;
   archived?: boolean;
   notes?: string;
   createdAt: string; // ISO timestamp
   updatedAt: string;
+}
+
+/** One investment (fund, stock, cash...) held in an investment account, from a statement. */
+export interface Holding {
+  name: string;
+  /** Ticker or ISIN, when printed. */
+  symbol?: string;
+  quantity?: number;
+  /** Market value in cents of the account's currency. */
+  value: Cents;
 }
 
 /** Minimum payment = percentOfBalance% of the balance (+ the month's interest if plusInterest), at least `floor`. */
@@ -75,6 +88,10 @@ export interface IncomeSource {
   payDays?: [number, number];
   /** Gross incomes only: estimated tax percent to get take-home pay. Missing = DEFAULT_TAX_PERCENT. */
   taxPercent?: number;
+  /** Gross incomes only: other money taken out of each paycheck (retirement plan, health insurance...), as a percent of gross. Missing = 0. */
+  deductionsPercent?: number;
+  /** Pay date of the newest pay stub imported into this income, so an older stub does not overwrite it. */
+  fromPayslip?: ISODate;
   currency: CurrencyCode;
   /** Account the pay lands in, if any. */
   depositAccountId?: ID;
@@ -118,9 +135,18 @@ export interface CategoryRule {
   categoryId: ID;
 }
 
+/** What kind of document was imported. Missing = a bank or card statement (imports made before this existed). */
+export type DocumentType = 'bank' | 'credit-card' | 'investment' | 'income';
+
 export interface ImportBatch {
   id: ID;
+  /** The account it was imported into. Empty for pay stubs (see incomeId). */
   accountId: ID;
+  docType?: DocumentType;
+  /** Pay stubs: the income it updated. */
+  incomeId?: ID;
+  /** Headline numbers for the Statements screen: an investment's value, or a pay stub's gross and net pay. */
+  summary?: { value?: Cents; gross?: Cents; net?: Cents; currency?: CurrencyCode };
   fileName: string;
   importedAt: string;
   periodStart?: ISODate;

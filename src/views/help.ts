@@ -77,6 +77,7 @@ function topics(): Topic[] {
         t('Enter the amount you get each time and how often you are paid.'),
         t('Choose take-home (after tax) if you can: it makes budgets and forecasts more accurate.'),
         t('If you only know your pay before tax, choose “Before tax” and enter a rough tax percent. The app uses it to estimate take-home pay.'),
+        t('Easier: import a pay stub (see “Import a pay stub” below). It fills in your pay, your real tax rate and how often you are paid.'),
       ],
       link: { label: t('Open Income'), view: 'income' },
     },
@@ -94,6 +95,7 @@ function topics(): Topic[] {
       ],
       points: [
         t('US, Spanish and Mexican statements are recognized automatically.'),
+        t('The app tells bank, credit card and investment statements and pay stubs apart, and reads each one its own way. If it picked the wrong kind, change it under “This is a” at the top of the review screen.'),
         t('For photos, lay the page flat in good light and fill the screen with it.'),
         t('The first scan takes a little longer while the app gets its scan reader ready (about 7 MB, once).'),
         t('Password-protected PDFs work: the app asks for the password.'),
@@ -101,6 +103,40 @@ function topics(): Topic[] {
         t('A copy of each statement stays on your device under More > Statements, by account and month.'),
       ],
       note: t('Statements and photos are read on your device and never uploaded.'),
+      link: { label: t('Open Import'), view: 'import' },
+    },
+    {
+      id: 'import-investments',
+      title: t('Import an investment statement'),
+      intro: t('Brokerage accounts, 401(k)s and IRAs, Spanish investment funds and pension plans, and Mexican AFOREs.'),
+      steps: [
+        t('Go to More > Import and choose the statement, just like a bank statement.'),
+        t('The review screen shows the account value at the start and end of the period, money put in and taken out, dividends, fees and the market gain or loss.'),
+        t('Check the holdings: a ✓ means they add up to the account value.'),
+        t('Tap “Save statement”. The investment account’s value is updated (or a new account is added), and its holdings are kept under Accounts.'),
+      ],
+      points: [
+        t('Nothing from an investment statement goes into your budget: money you put in already shows on your bank statement as a transfer.'),
+        t('An older statement never replaces a newer value.'),
+      ],
+      link: { label: t('Open Import'), view: 'import' },
+    },
+    {
+      id: 'import-payslip',
+      title: t('Import a pay stub'),
+      intro: t('US pay stubs, Spanish nóminas and Mexican recibos de nómina.'),
+      steps: [
+        t('Go to More > Import and choose the pay stub PDF, or take a photo of a paper one.'),
+        t('The review screen shows gross pay, taxes, other deductions and net pay. A ✓ means they add up.'),
+        t('Check how often you are paid and which income to update (or name a new one).'),
+        t('Tap “Save pay stub”. The Income screen gets your before-tax pay with your real tax rate and other deductions, so take-home pay matches the stub.'),
+      ],
+      points: [
+        t('Your real tax rate is the taxes on the stub divided by gross pay: income tax plus social security and similar (IRPF and Seguridad Social in Spain, ISR and IMSS in Mexico).'),
+        t('Retirement plan, health insurance and loan payments taken from your pay are kept apart as “other deductions”.'),
+        t('Import each new pay stub to keep your income up to date. An older stub does not replace a newer one.'),
+        t('Undo it under Recent imports if something went wrong: the income goes back to how it was.'),
+      ],
       link: { label: t('Open Import'), view: 'import' },
     },
     {

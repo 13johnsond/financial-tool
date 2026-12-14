@@ -4,7 +4,7 @@ import { fill, h, field, moneyInput, select } from '../../lib/dom';
 import { forecast, planMultipleCards, type CardInput, type ForecastAccountType, type MultiPlanResult } from './engine';
 import { PAYOFF_PLAN_KEY, currentPromos, type SavedPayoffPlan } from './payoffView';
 import { t } from '../../lib/i18n';
-import { DEFAULT_TAX_PERCENT } from '../../lib/money';
+import { takenOutPercent } from '../../lib/money';
 import { engineText } from './engineText';
 import { emptyGoals, goalForm, goalRow, goalStatus, loadGoals } from './goals';
 import { duration, live, monthLabel, moneyValue, note, readMoney, segmented, stat, table } from './ui';
@@ -72,7 +72,7 @@ export const forecastView: FeatureModule = {
       const input = {
         startMonth, months,
         accounts: accounts.map((a) => ({ id: a.id, type: a.type as ForecastAccountType, balance: a.balance, apr: a.apr })),
-        incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, taxPercent: i.basis === 'gross' ? i.taxPercent ?? DEFAULT_TAX_PERCENT : undefined, payDays: i.payDays, startDate: i.startDate, endDate: i.endDate })),
+        incomes: incomes.map((i) => ({ amount: i.amount, frequency: i.frequency, basis: i.basis, taxPercent: i.basis === 'gross' ? takenOutPercent(i) : undefined, payDays: i.payDays, startDate: i.startDate, endDate: i.endDate })),
         expenses: b ? [{ name: 'Bills', amount: b, frequency: 'monthly', startDate: `${startMonth}-01` }] : [],
         monthlyVariableSpending: s,
         contributions: saveTo.value && sv ? [{ accountId: saveTo.value, monthly: sv }] : [],

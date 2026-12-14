@@ -30,6 +30,17 @@ function rateLabel(type: AccountType): { label: string; hint: string } {
   return { label: t('Interest (APY) %'), hint: t('Optional') };
 }
 
+/** What an investment account held on its latest imported statement (read-only). */
+function holdingsBox(ctx: AppContext, a: Account | undefined): HTMLElement | null {
+  if (!a?.holdings?.length) return null;
+  return h('details', { class: 'min-rule' },
+    h('summary', {}, t('Holdings on {date}', { date: a.holdingsAsOf ?? '?' })),
+    h('ul', { class: 'list' }, a.holdings.map((x) => h('li', { class: 'row', style: 'cursor:default' },
+      h('span', { class: 'row-main' }, h('strong', {}, x.name), x.symbol ? h('small', { class: 'muted' }, x.symbol) : null),
+      h('span', { class: 'amount' }, ctx.money(x.value, a.currency))))),
+    h('small', { class: 'hint' }, t('From your latest imported statement. Import a newer one to update it.')));
+}
+
 export function accountForm(ctx: AppContext, existing: Account | undefined, onSaved: () => void, defaultCurrency: string) {
   const a = existing;
   const typeSel = select('type', Object.entries(TYPE_LABELS) as [string, string][], a?.type ?? 'checking');
@@ -103,7 +114,7 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
   const form = h('form', { class: 'form', novalidate: true },
     field(t('Type'), typeSel), field(t('Name'), name), field(t('Institution'), inst), last4Field,
     h('div', { class: 'row2' }, balField, field(t('Currency'), cur)),
-    field(t('Balance as of'), asOf), aprField, limitField, minField, ruleBox, dueField, field(t('Notes'), notes), err,
+    field(t('Balance as of'), asOf), holdingsBox(ctx, a), aprField, limitField, minField, ruleBox, dueField, field(t('Notes'), notes), err,
     h('div', { class: 'actions' },
       a ? h('button', { type: 'button', class: 'btn danger-outline', onclick: async () => {
         if (!confirm(t('Delete “{name}” and all its transactions? This cannot be undone.', { name: a.name }))) return;
@@ -147,6 +158,8 @@ export function accountForm(ctx: AppContext, existing: Account | undefined, onSa
       minPayment: mp ?? undefined,
       minimumRule: minRule ?? undefined,
       dueDay: dd,
+      holdings: type === 'investment' || type === 'retirement' ? a?.holdings : undefined,
+      holdingsAsOf: type === 'investment' || type === 'retirement' ? a?.holdingsAsOf : undefined,
       archived: a?.archived,
       notes: notes.value.trim() || undefined,
       createdAt: a?.createdAt ?? now,

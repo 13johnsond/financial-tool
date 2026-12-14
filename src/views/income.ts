@@ -45,7 +45,10 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   const tax = h('input', { name: 'tax', value: String(i?.taxPercent ?? DEFAULT_TAX_PERCENT), inputmode: 'decimal', placeholder: String(DEFAULT_TAX_PERCENT), autocomplete: 'off' });
   const taxField = field(t('Estimated tax on this income %'), tax,
     t('Only for before-tax pay. A rough guess of income tax and social security, so the app can estimate take-home pay. Check a payslip for your real number.'));
-  const syncBasis = () => { taxField.hidden = basis.value !== 'gross'; };
+  const ded = h('input', { name: 'deductions', value: i?.deductionsPercent !== undefined ? String(i.deductionsPercent) : '', inputmode: 'decimal', placeholder: '0', autocomplete: 'off' });
+  const dedField = field(t('Other paycheck deductions %'), ded,
+    t('Optional. Retirement plan, health insurance and other money taken out of each paycheck that is not tax. Importing a pay stub fills this in.'));
+  const syncBasis = () => { taxField.hidden = basis.value !== 'gross'; dedField.hidden = basis.value !== 'gross'; };
   basis.addEventListener('change', syncBasis);
   syncBasis();
   const dayOptions: [string, string][] = [...Array.from({ length: 30 }, (_, k) => [String(k + 1), String(k + 1)] as [string, string]), ['31', t('Last day')]];
@@ -74,7 +77,7 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
     field(t('Name'), name),
     h('div', { class: 'row2' }, field(t('Amount each time'), amount), field(t('Currency'), cur)),
     field(t('How often'), freq), daysField, field(t('Amount is'), basis, t('Take-home pay (what lands in your bank) is easiest and most accurate. No tax math needed.')),
-    taxField,
+    taxField, dedField,
     field(t('Paid into'), acct),
     h('div', { class: 'row2' }, field(t('Starts'), start), field(t('Ends'), end)), startHint,
     err,
@@ -94,6 +97,8 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
     const isGross = basis.value === 'gross';
     const taxPct = isGross ? (tax.value.trim() ? parsePercent(tax.value) : DEFAULT_TAX_PERCENT) : undefined;
     if (isGross && (taxPct === null || taxPct! < 0 || taxPct! >= 100)) problems.push(t('Enter the tax as a percent from 0 to 99, e.g. 25'));
+    const dedPct = isGross && ded.value.trim() ? parsePercent(ded.value) : undefined;
+    if (dedPct === null || (dedPct !== undefined && (dedPct < 0 || dedPct + (taxPct ?? 0) >= 100))) problems.push(t('Enter other deductions as a percent, so that tax plus deductions stays under 100.'));
     const semi = freq.value === 'semimonthly';
     const payDays: [number, number] = [Number(day1.value), Number(day2.value)].sort((x, y) => x - y) as [number, number];
     if (semi && payDays[0] === payDays[1]) problems.push(t('Pick two different paydays.'));
@@ -102,7 +107,7 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
     const now = nowISO();
     await ctx.db.put('incomes', {
       id: i?.id ?? newId(), name: name.value.trim(), amount: amt!, frequency: freq.value as IncomeFrequency,
-      basis: basis.value as 'net' | 'gross', taxPercent: isGross ? taxPct! : undefined, payDays: semi ? payDays : undefined, currency: cur.value, depositAccountId: acct.value || undefined,
+      basis: basis.value as 'net' | 'gross', taxPercent: isGross ? taxPct! : undefined, deductionsPercent: isGross && dedPct ? dedPct : undefined, fromPayslip: i?.fromPayslip, payDays: semi ? payDays : undefined, currency: cur.value, depositAccountId: acct.value || undefined,
       startDate: start.value || undefined, endDate: end.value || undefined, createdAt: i?.createdAt ?? now, updatedAt: now,
     });
     s.close();
@@ -133,7 +138,9 @@ export const incomeView: FeatureModule = {
           h('button', { class: 'btn primary', onclick: () => incomeForm(ctx, undefined, draw, settings.baseCurrency) }, t('+ Add'))),
         list.length === 0
           ? h('div', { class: 'empty' }, h('p', {}, t('Add your paychecks and other regular income.')),
-              h('p', { class: 'muted' }, t('This is used for budgets, forecasts and payoff plans.')))
+              h('p', { class: 'muted' }, t('This is used for budgets, forecasts and payoff plans.')),
+              h('button', { class: 'btn', onclick: () => ctx.go('import') }, t('Import a pay stub instead')),
+              h('p', { class: 'muted' }, t('A pay stub (nómina, recibo de nómina) fills in your pay, your real tax rate and how often you are paid.')))
           : h('section', { class: 'card stats' },
               takeHome ? h('div', {}, h('small', { class: 'muted' }, t('Monthly take-home')), h('strong', { class: 'big' }, ctx.money(takeHome, settings.baseCurrency)),
                 h('small', { class: 'muted' }, estimated
@@ -143,7 +150,9 @@ export const incomeView: FeatureModule = {
               inBase.length < list.length ? h('small', { class: 'muted' }, tn(list.length - inBase.length, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
         list.length ? h('section', { class: 'card' }, h('ul', { class: 'list' }, list.map((i) =>
           h('li', {}, h('button', { class: 'row', onclick: () => incomeForm(ctx, i, draw, settings.baseCurrency) },
-            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${freqText(i)} · ${i.basis === 'net' ? t('take-home') : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) })}`)),
+            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${freqText(i)} · ${i.basis === 'net' ? t('take-home') : (i.deductionsPercent
+              ? t('before tax, {pct}% tax, {ded}% other deductions', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()), ded: i.deductionsPercent.toLocaleString(locale()) })
+              : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) }))}`)),
             h('span', { class: 'amount pos' }, ctx.money(i.amount, i.currency))))))) : null,
       );
     };
