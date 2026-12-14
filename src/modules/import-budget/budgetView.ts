@@ -4,6 +4,7 @@
  */
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
+import { reversedCardImports, spendingByCurrency, startMonth, switchedImport, type ReversedImport } from './budgetChecks';
 import { summarizeMonth, suggestBudgets, type CategoryLine, type MonthSummary } from './budgetSummary';
 import { normalizeMerchant, recategorize, suggestRuleText, UNCATEGORIZED_ID } from './categorize';
 import { categorySelect } from './importView';
@@ -26,26 +27,51 @@ export const budgetModule: FeatureModule = {
     await ensureCategories(repo);
     const settings = await ctx.db.settings();
     const base = settings.baseCurrency;
-    const state = { month: todayLocal().slice(0, 7), open: null as string | null, editing: false, currency: base };
+    const state = { month: '', open: null as string | null, editing: false, currency: base };
     const draw = async () => {
-      const [allTx, savedCategories, accounts] = await Promise.all([repo.transactions(), repo.categories(), repo.accounts()]);
+      const [allTx, savedCategories, accounts, batches] = await Promise.all([repo.transactions(), repo.categories(), repo.accounts(), repo.batches()]);
       const categories = localizeCategories(savedCategories);
       // Never add up different currencies. Show one currency at a time; budgets are in the base currency.
       const curOf = new Map(accounts.map((a) => [a.id, a.currency]));
       const currencies = [...new Set(allTx.map((t) => curOf.get(t.accountId) ?? base))].sort();
       if (!currencies.includes(state.currency)) state.currency = currencies.includes(base) || !currencies.length ? base : currencies[0]!;
       const transactions = allTx.filter((t) => (curOf.get(t.accountId) ?? base) === state.currency);
+      // Open on this month, or on the latest month with transactions (statements end in the past).
+      if (!state.month) state.month = startMonth(transactions, todayLocal());
       const cur = state.currency;
       const cx: AppContext = { ...ctx, money: (c, currency) => ctx.money(c, currency ?? cur) };
       const cats = cur === base ? categories : categories.map((c) => ({ ...c, monthlyBudget: 0 }));
       root.replaceChildren(state.editing
         ? editBudgets(cx, repo, categories, allTx.filter((t) => (curOf.get(t.accountId) ?? base) === base), () => { state.editing = false; void draw(); })
-        : view(cx, repo, state, transactions, cats, draw, { currencies, base }));
+        : view(cx, repo, state, transactions, cats, draw, { currencies, base }, {
+            reversed: reversedCardImports(batches, accounts, allTx, categories),
+            otherCurrencies: [...spendingByCurrency(allTx, (id) => curOf.get(id) ?? base, categories, state.month)].filter(([c]) => c !== state.currency),
+            allTx,
+          }));
     };
     await draw();
   },
 };
 
+
+/** A card statement saved with purchases as money in: they are missing from spending until switched. */
+function reversedCard(ctx: AppContext, repo: StatementsRepo, r: ReversedImport, allTx: Transaction[], redraw: () => Promise<void>): HTMLElement {
+  const fix = h('button', { type: 'button' }, t('Switch them to money out'));
+  fix.addEventListener('click', async () => {
+    fix.disabled = true;
+    const switched = switchedImport(allTx, r.batch.id, new Date().toISOString());
+    await repo.putTransactions(switched);
+    ctx.toast(tn(switched.length, 'Switched {n} transaction', 'Switched {n} transactions'));
+    await redraw();
+  });
+  return h('div', { class: 'st-card st-notice' },
+    h('p', {}, tn(r.purchasesAsMoneyIn,
+      'A card statement for “{account}” ({start} to {end}) has {n} purchase saved as money in, so it does not count as spending.',
+      'A card statement for “{account}” ({start} to {end}) has {n} purchases saved as money in, so they do not count as spending.',
+      { account: r.account.name, start: r.batch.periodStart ?? '?', end: r.batch.periodEnd ?? '?' })),
+    h('p', { class: 'st-muted' }, t('Switching turns every amount on that statement around: purchases become money out and payments become money in. Categories stay as they are.')),
+    fix);
+}
 
 const KIND_LABELS: Record<Category['kind'], string> = { fixed: t('Fixed'), variable: t('Variable'), income: t('Income'), transfer: t('Transfers') };
 
@@ -65,6 +91,7 @@ function view(
   state: { month: string; open: string | null; editing: boolean; currency: string },
   transactions: Transaction[], categories: Category[], redraw: () => Promise<void>,
   cur: { currencies: string[]; base: string },
+  checks: { reversed: ReversedImport[]; otherCurrencies: [string, number][]; allTx: Transaction[] },
 ): HTMLElement {
   const s = summarizeMonth({ month: state.month, transactions, categories, today: todayLocal(), uncategorizedId: UNCATEGORIZED_ID });
   const wrap = h('div', { class: 'st-wrap' });
@@ -86,6 +113,13 @@ function view(
   const imp = h('button', { type: 'button' }, t('Import statement'));
   imp.addEventListener('click', () => ctx.go('import'));
   wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp));
+  for (const r of checks.reversed) wrap.append(reversedCard(ctx, repo, r, checks.allTx, redraw));
+  if (checks.otherCurrencies.length) {
+    const note = h('p', { class: 'st-warn' }, t('Also spent this month, not included here: {list}. Pick the currency above to see it.', {
+      list: checks.otherCurrencies.map(([c, v]) => ctx.money(v, c)).join(', '),
+    }));
+    wrap.append(note);
+  }
 
   if (!transactions.length) {
     const go = h('button', { type: 'button' }, t('Import a statement'));
