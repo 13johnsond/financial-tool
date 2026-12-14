@@ -231,6 +231,49 @@ function findPeriod(lines: TextLine[], order: 'mdy' | 'dmy'): { start?: ISODate;
 
 const SPANISH_WORDS = /\b(saldo|fecha|concepto|movimientos?|cargos?|abonos?|depositos?|retiros?|importe|cuenta|periodo|tarjeta|pago minimo|comision(es)?)\b/g;
 
+// Lines about a purchase made in another currency ("EUR 41.20 X 1.0866 EXCHG RATE"). They say nothing
+// about the statement's own currency: a dollar card used in Spain is full of euro amounts.
+const FX_LINE = /exchange|exchg|exch\.? rate|conversion|converted|foreign (currency|transaction)|fx rate|tipo de cambio|divisa|moneda extranjera|cambio aplicado|\brate\b/;
+const BALANCE_LINE = /balance|saldo|credit limit|limite de credito|minimum payment|pago minimo|total (due|a pagar)|amount due|importe total/;
+
+function currencyVotes(text: string): { EUR: number; USD: number; MXN: number; dollar: number } {
+  const n = (re: RegExp) => (text.match(re) ?? []).length;
+  return {
+    EUR: n(/€|\beur\b|\beuros?\b/g),
+    USD: n(/\busd\b|us\$|\bu\.s\. dollars?|\bdollars?\b|\bdolares\b/g),
+    MXN: n(/\bmxn\b|mx\$|\bm\.n\.|\bpesos\b|moneda nacional/g),
+    dollar: n(/\$/g) - n(/us\$|mx\$/g),
+  };
+}
+
+/**
+ * The statement's own currency. Order of evidence:
+ *  1. currency marks on the balance lines (opening/closing balance, credit limit, amount due);
+ *  2. currency marks on all other lines, ignoring lines about foreign purchases or exchange rates;
+ *  3. the number format (US style -> USD, Mexico style -> MXN, Spain style -> EUR).
+ * A "$" means MXN only on a Mexican-style statement. Returns undefined when unsure,
+ * so the caller can fall back to the account's or the user's main currency.
+ */
+export function detectCurrency(lines: TextLine[], f: { decimal: '.' | ','; spanish: boolean; dateOrder: 'mdy' | 'dmy' }): string | undefined {
+  const folded = lines.map((l) => fold(l.text)).filter((t) => !FX_LINE.test(t));
+  const mexicanStyle = f.spanish && f.decimal === '.' && f.dateOrder === 'dmy';
+  const pick = (v: ReturnType<typeof currencyVotes>, strictEuro: boolean): string | undefined => {
+    const score = { EUR: v.EUR, USD: v.USD + (v.MXN || mexicanStyle ? 0 : v.dollar), MXN: v.MXN + (v.MXN || mexicanStyle ? v.dollar : 0) };
+    // A US-style statement in English is very rarely in euros: only trust strong evidence.
+    if (strictEuro && f.decimal === '.' && !f.spanish) score.EUR = 0;
+    const ranked = (Object.entries(score) as [string, number][]).sort((a, b) => b[1] - a[1]);
+    return ranked[0]![1] > 0 && ranked[0]![1] > ranked[1]![1] ? ranked[0]![0] : undefined;
+  };
+  const fromBalances = pick(currencyVotes(folded.filter((t) => BALANCE_LINE.test(t)).join('\n')), false);
+  if (fromBalances) return fromBalances;
+  const fromAll = pick(currencyVotes(folded.join('\n')), true);
+  if (fromAll) return fromAll;
+  if (f.decimal === ',') return 'EUR';
+  if (mexicanStyle || (f.spanish && f.dateOrder === 'dmy')) return 'MXN';
+  if (!f.spanish && f.dateOrder === 'mdy') return 'USD';
+  return undefined;
+}
+
 /** Work out date order and decimal separator from the text itself. */
 export function detectFormat(lines: TextLine[]): { format: NumberFormat; region: StatementRegion; currency?: string } {
   const all = fold(lines.map((l) => l.text).join('\n'));
@@ -249,14 +292,10 @@ export function detectFormat(lines: TextLine[]): { format: NumberFormat; region:
   }
   const dateOrder: 'mdy' | 'dmy' = dayFirst > monthFirst ? 'dmy' : monthFirst > dayFirst ? 'mdy' : spanish || decimal === ',' ? 'dmy' : 'mdy';
 
-  let currency: string | undefined;
-  if (/€|\beur\b|euros?\b/.test(all)) currency = 'EUR';
-  else if (/\bmxn\b|\bm\.?n\.?\b|pesos/.test(all)) currency = 'MXN';
-  else if (/\busd\b/.test(all)) currency = 'USD';
+  let currency = detectCurrency(lines, { decimal, spanish, dateOrder });
 
   const region: StatementRegion = decimal === ',' || currency === 'EUR' ? 'es' : spanish || dateOrder === 'dmy' || currency === 'MXN' ? 'mx' : 'us';
   if (!currency && region === 'us') currency = 'USD';
-  if (!currency && region === 'mx') currency = 'MXN';
   return { format: { dateOrder, decimal }, region, currency };
 }
 
@@ -276,7 +315,7 @@ function detectKind(lines: TextLine[]): StatementKind {
 type Direction = 'in' | 'out' | null;
 
 const SECTION_IN = /^(deposits?|deposits and (other )?(additions|credits)|additions|credits|other credits|payments(,)? (and|&) (other )?credits|payments|refunds|interest (paid|earned)|abonos|depositos( y abonos)?|ingresos|pagos( y abonos)?|pagos y otros creditos|bonificaciones|devoluciones)\b/;
-const SECTION_OUT = /^(withdrawals?|withdrawals and (other )?(debits|subtractions)|debits|other debits|electronic withdrawals|checks( paid)?|atm (and|&) debit card (withdrawals|purchases)|card purchases|purchases( and adjustments)?|purchases,? (balance transfers|cash advances).*|fees( charged)?|interest charged|service fees|cargos|retiros( y cargos)?|compras( y cargos)?|comisiones( cobradas)?|intereses( cobrados| y comisiones)?|reintegros|adeudos)\b/;
+const SECTION_OUT = /^(withdrawals?|withdrawals and (other )?(debits|subtractions)|debits|other debits|electronic withdrawals|checks( paid)?|atm (and|&) debit card (withdrawals|purchases)|card purchases|purchases?( and adjustments| activity)?|purchases,? (balance transfers|cash advances).*|fees( charged)?|interest charged|service fees|cargos|retiros( y cargos)?|compras( y cargos)?|comisiones( cobradas)?|intereses( cobrados| y comisiones)?|reintegros|adeudos)\b/;
 
 function sectionDirection(text: string, decimal: '.' | ','): Direction {
   const t = fold(text.trim());
@@ -337,7 +376,7 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
   const currency = opts.region ? ({ us: 'USD', es: 'EUR', mx: 'MXN' } as const)[opts.region] : detected.currency;
   const dec = format.decimal;
   const amountExact = new RegExp(`^${amountSrc(dec)}$`, 'i');
-  const kind = detectKind(lines);
+  let kind = detectKind(lines);
   const period = findPeriod(lines, format.dateOrder);
   if (!period.end) warnings.push('Could not find the statement dates, so years on transactions are a guess. Please check them.');
 
@@ -348,6 +387,7 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
   let closing: Cents | undefined;
   const out: ParsedTransaction[] = [];
   let prev: { tx: ParsedTransaction; line: TextLine } | null = null;
+  let cardMinusSeen = false;
 
   for (const line of lines) {
     const text = line.text.trim();
@@ -435,6 +475,7 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
     } else if (amountTok.negativeMarker) {
       // Credit cards print payments/refunds as negative; banks print withdrawals as negative.
       sign = kind === 'credit-card' ? 1 : -1; signBasis = 'marker';
+      if (kind === 'credit-card') cardMinusSeen = true;
     } else if (section) {
       sign = section === 'in' ? 1 : -1; signBasis = 'section';
     } else if (kind === 'credit-card') {
@@ -454,10 +495,51 @@ export function parseStatement(lines: TextLine[], opts: { region?: StatementRegi
     prev = { tx, line };
   }
 
-  // A bank statement that prints withdrawals with a minus sign prints deposits without one.
-  if (kind !== 'credit-card' && out.some((t) => t.signBasis === 'marker' && t.amount < 0)) {
+  // A card statement that prints payments and refunds with a minus prints every charge without
+  // one, whatever heading it sits under (a heading we did not recognize, such as "PURCHASE" right
+  // after "PAYMENTS AND OTHER CREDITS", must not turn purchases into money in).
+  if (kind === 'credit-card' && cardMinusSeen) {
     for (const t of out) {
-      if (t.signBasis === 'guess') { t.amount = Math.abs(t.amount); t.signBasis = 'marker'; t.confidence = 'medium'; }
+      if (t.signBasis === 'section' && t.amount > 0) { t.amount = -t.amount; t.signBasis = 'statement-type'; }
+    }
+  }
+
+  // Some rows had a minus sign and the rest had none. Two common layouts:
+  //  - bank: withdrawals printed with a minus, deposits without one;
+  //  - card: payments and refunds printed with a minus, purchases without one.
+  // (The printed balances cannot tell these apart: each is the mirror of the other.) A statement
+  // with bank wording is read as a bank one. Otherwise pick the layout where spending is the larger
+  // group: statements have far more purchases than payments or deposits.
+  if (kind !== 'credit-card') {
+    const minus = out.filter((t) => t.signBasis === 'marker' && t.amount < 0);
+    const plain = out.filter((t) => t.signBasis === 'guess');
+    if (minus.length && plain.length) {
+      const layout: 'bank' | 'card' = kind === 'bank' || minus.length >= plain.length ? 'bank' : 'card';
+      if (layout === 'bank') {
+        for (const t of plain) { t.amount = Math.abs(t.amount); t.signBasis = 'marker'; t.confidence = 'medium'; }
+      } else {
+        kind = 'credit-card';
+        for (const t of minus) t.amount = Math.abs(t.amount);
+        for (const t of plain) { t.signBasis = 'statement-type'; t.confidence = 'medium'; }
+      }
+    }
+  }
+
+  // Every amount has the opposite sign of what the balances say: either all the signs or the
+  // kind of statement (bank vs card, which decides which way the balance moves) was read wrong.
+  // Keep whichever reading has spending as the larger group. Column and running-balance signs are
+  // read straight from the statement, so they are never flipped.
+  if (opening !== undefined && closing !== undefined && out.length) {
+    const net = out.reduce((s, t) => s + t.amount, 0);
+    const expected = kind === 'credit-card' ? opening - closing : closing - opening;
+    if (net !== expected && net === -expected) {
+      const spendingNow = out.filter((t) => t.amount < 0).length;
+      const strong = out.some((t) => t.signBasis === 'column' || t.signBasis === 'balance');
+      if (strong || spendingNow * 2 >= out.length) {
+        kind = kind === 'credit-card' ? 'bank' : 'credit-card';
+      } else {
+        for (const t of out) { t.amount = -t.amount; if (t.confidence === 'high') t.confidence = 'medium'; }
+      }
     }
   }
 

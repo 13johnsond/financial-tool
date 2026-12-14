@@ -20,6 +20,7 @@ import { h } from '../../lib/dom';
 import { newId, todayLocal } from '../../lib/id';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
+import { CURRENCIES } from '../../lib/currencies';
 import './statements.css';
 
 export const importModule: FeatureModule = {
@@ -157,7 +158,8 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
   const categories = localizeCategories((await repo.categories()).filter((c) => !c.archived));
   const accounts = accountsAll.filter((a) => !a.archived);
   const detected = detectAccount(input.lines, input.parsed);
-  const match = matchAccount(detected, accounts);
+  let match = matchAccount(detected, accounts);
+  let userPickedAccount = false;
   const suggested = suggestAccountName(detected);
   const fresh = newAccountFromStatement(detected, { id: newId(), name: suggested, baseCurrency, now: new Date().toISOString(), today: todayLocal() });
   let targetId = input.chosenAccountId ?? match.account?.id ?? NEW;
@@ -193,8 +195,22 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       const acctSel = h('select', { 'aria-label': t('Account') },
         h('option', { value: NEW, selected: isNew }, t('New account')),
         ...accounts.map((a) => h('option', { value: a.id, selected: a.id === targetId }, `${a.name}${a.last4 ? ` ••${a.last4}` : ''} (${a.currency})`)));
-      acctSel.addEventListener('change', () => { targetId = acctSel.value; draw(); });
+      acctSel.addEventListener('change', () => { targetId = acctSel.value; userPickedAccount = true; draw(); });
       acctCard.append(acctSel);
+      // The currency is a guess too: let the user correct it (this also re-checks which account it is).
+      const curSel = h('select', { 'aria-label': t('Statement currency') },
+        ...[...new Set([input.parsed.currency ?? account.currency, ...CURRENCIES])].map((c) => h('option', { value: c, selected: c === (input.parsed.currency ?? account.currency) }, c)));
+      curSel.addEventListener('change', () => {
+        input.parsed.currency = curSel.value;
+        detected.currency = curSel.value;
+        fresh.currency = curSel.value;
+        if (!userPickedAccount && !input.chosenAccountId) {
+          match = matchAccount(detected, accounts);
+          targetId = match.account?.id ?? NEW;
+        }
+        draw();
+      });
+      acctCard.append(h('label', {}, `${t('Statement currency')} `, curSel));
       if (isNew) {
         const name = h('input', { value: newName, 'aria-label': t('Name'), autocomplete: 'off' });
         name.addEventListener('input', () => { newName = name.value; });
@@ -283,6 +299,19 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
       // ---- Transactions
       const list = h('div', { class: 'st-card' });
       list.append(h('p', { class: 'st-muted' }, t('Tap an amount to switch money in / money out. Highlighted rows were hard to read.')));
+      const flipAll = h('button', { type: 'button' }, t('Switch money in / out for every row'));
+      flipAll.addEventListener('click', () => {
+        p.rows.forEach((_, i) => { if (flipped.has(i)) flipped.delete(i); else flipped.add(i); });
+        draw();
+      });
+      const totals = h('p', { class: 'st-muted' });
+      const updateTotals = () => {
+        const spent = p.rows.filter((r) => r.tx.amount < 0).reduce((s, r) => s - r.tx.amount, 0);
+        const received = p.rows.filter((r) => r.tx.amount > 0).reduce((s, r) => s + r.tx.amount, 0);
+        totals.textContent = t('Money out {out} · Money in {in}', { out: ctx.money(spent, account.currency), in: ctx.money(received, account.currency) });
+      };
+      updateTotals();
+      list.append(totals, flipAll);
       p.rows.forEach((r, i) => {
         const box = h('input', { type: 'checkbox', checked: include(i), 'aria-label': t('Include') });
         box.addEventListener('change', () => included.set(i, box.checked));
@@ -294,6 +323,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
           amt.classList.toggle('st-in', r.tx.amount > 0);
           updateRecon();
           updateBalance();
+          updateTotals();
         });
         const sel = categorySelect(categories, r.tx.categoryId);
         sel.addEventListener('change', () => { r.tx.categoryId = sel.value; picked.set(i, sel.value); });
