@@ -23,7 +23,7 @@ export type SyncStore = Exclude<StoreName, 'statementFiles'>;
 export const SYNC_ORDER: SyncStore[] = ['categories', 'accounts', 'incomes', 'importBatches', 'transactions', 'categoryRules', 'settings'];
 
 /** Settings that describe this device, not the user's finances. */
-const DEVICE_SETTINGS = new Set(['lastBackupAt', 'backupReminder', 'backupReminderSnoozedUntil', 'firstUseAt', 'homeLayout',
+const DEVICE_SETTINGS = new Set(['lastBackupAt', 'backupReminder', 'backupReminderDays', 'backupReminderSnoozedUntil', 'firstUseAt', 'homeLayout',
   'importBudget.privacyVersion', 'importBudget.categoriesVersion']);
 const MANUAL_KEY = 'importBudget.manualCategoryIds';
 export const isDeviceSetting = (key: string) => DEVICE_SETTINGS.has(key) || key.startsWith('sync.');

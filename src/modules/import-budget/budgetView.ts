@@ -6,7 +6,7 @@ import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
 import { repeatedImports, reversedCardImports, spendingByCurrency, startMonth, switchedImport, type RepeatImport, type ReversedImport } from './budgetChecks';
 import { undoImport } from './saveImport';
-import { summarizeMonth, suggestBudgets, type CategoryLine, type MonthSummary } from './budgetSummary';
+import { budgetAlertAt, summarizeMonth, suggestBudgets, type CategoryLine, type MonthSummary } from './budgetSummary';
 import { UNCATEGORIZED_ID } from './categorize';
 import { txList } from './txList';
 import { openTransactions } from './transactionsView';
@@ -31,6 +31,7 @@ export const budgetModule: FeatureModule = {
     await ensureCategories(repo);
     const settings = await ctx.db.settings();
     const base = settings.baseCurrency;
+    alertAt = await budgetAlertAt(ctx.db);
     const state = { month: '', open: null as string | null, editing: false, currency: base, mode: 'month' as 'month' | 'year', period: 'last12' };
     const draw = async () => {
       const [allTx, savedCategories, accounts, batches] = await Promise.all([repo.transactions(), repo.categories(), repo.accounts(), repo.batches()]);
@@ -99,6 +100,9 @@ function reversedCard(ctx: AppContext, repo: StatementsRepo, r: ReversedImport, 
 
 const KIND_LABELS: Record<Category['kind'], string> = { fixed: t('Fixed'), variable: t('Variable'), income: t('Income'), transfer: t('Transfers') };
 
+/** The user's "near limit" threshold, read from Settings each time the Budget tab opens. */
+let alertAt: number | undefined;
+
 function shiftMonth(month: string, by: number): string {
   const [y, m] = month.split('-').map(Number) as [number, number];
   const d = new Date(y, m - 1 + by, 1);
@@ -124,7 +128,7 @@ function view(
   cur: { currencies: string[]; base: string },
   checks: { repeated: RepeatImport[]; reversed: ReversedImport[]; otherCurrencies: [string, number][]; allTx: Transaction[] },
 ): HTMLElement {
-  const s = summarizeMonth({ month: state.month, transactions, categories, today: todayLocal(), uncategorizedId: UNCATEGORIZED_ID });
+  const s = summarizeMonth({ month: state.month, transactions, categories, today: todayLocal(), uncategorizedId: UNCATEGORIZED_ID, nearLimit: alertAt });
   const wrap = h('div', { class: 'st-wrap' });
 
   const prev = h('button', { type: 'button', 'aria-label': t('Previous month') }, '‹');

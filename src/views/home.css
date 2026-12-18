@@ -19,3 +19,4 @@
 .home-edit-name { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .home-edit-name input { width: 20px; height: 20px; accent-color: var(--accent); }
 .home-edit .icon-btn:disabled { opacity: .3; }
+.home-list .strong { font-weight: 700; }

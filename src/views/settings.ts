@@ -9,6 +9,7 @@ import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
 import { lockSettingsCard } from './lockSettings';
 import { formatSettingsCards } from './formatSettings';
+import { backupReminderField, privacyAlertsCard } from './prefsSettings';
 import { APP_NAME } from '../lib/brand';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
 import { setThemePref, themePref, type ThemePref } from '../lib/theme';
@@ -69,8 +70,8 @@ export const settingsView: FeatureModule = {
     });
 
     const lastBackup = await ctx.db.getSetting<string | null>('lastBackupAt', null);
-    const reminder = h('input', { type: 'checkbox', checked: await ctx.db.getSetting<boolean>('backupReminder', true) });
-    reminder.addEventListener('change', async () => { await ctx.db.setSetting('backupReminder', reminder.checked); ctx.toast(t('Saved')); });
+    const reminder = await backupReminderField(ctx);
+    const privacyCard = await privacyAlertsCard(ctx);
     const lockCard = await lockSettingsCard(ctx, () => ctx.go('settings'));
     const formatCards = await formatSettingsCards(ctx);
     const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null;
@@ -98,7 +99,8 @@ export const settingsView: FeatureModule = {
         h('p', { class: 'small' }, t('Using the app on more than one device? “Restore” replaces everything; to add one device’s changes to another, use Sync devices.')),
         h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ctx.go('sync') }, t('Open Sync devices'))),
         pass, h('div', { class: 'actions' }, exportBtn, h('button', { class: 'btn', onclick: () => fileIn.click() }, t('Restore from file')), fileIn),
-        h('label', { class: 'switch' }, reminder, h('span', {}, t('Remind me to save a backup every month')), h('small', { class: 'hint' }, t('Shown on the Overview screen. The app cannot send notifications.')))),
+        reminder),
+      privacyCard,
       lockCard,
       h('section', { class: 'card' }, h('h2', {}, t('Storage')),
         h('p', { class: 'small' }, isStandalone() ? t('Installed as an app ✓') : t('Not installed. Install it to your Home Screen to keep data from being cleared.')),

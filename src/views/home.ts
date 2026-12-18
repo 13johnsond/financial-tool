@@ -6,9 +6,10 @@ import { computeTotals, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { locale, t, tn } from '../lib/i18n';
 import { APP_NAME } from '../lib/brand';
-import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
+import { backupReminderDue, reminderDays, SNOOZE_MS } from '../lib/lock';
+import { hideBalances, secret, setHideBalances } from '../lib/privacy';
 import { todayLocal } from '../lib/id';
-import { summarizeMonth } from '../modules/import-budget/budgetSummary';
+import { budgetAlertAt, summarizeMonth } from '../modules/import-budget/budgetSummary';
 import { UNCATEGORIZED_ID } from '../modules/import-budget/categorize';
 import { budgetMonthOf, budgetMonthRange, resolveWeekStart } from '../lib/period';
 import { upcomingCardPayments, visibleCards, weekSpending, type HomeCardId } from '../lib/homeLayout';
@@ -26,21 +27,22 @@ export const homeView: FeatureModule = {
     const needTx = shown.includes('budget') || shown.includes('week');
     const [transactions, categories]: [Transaction[], Category[]] = needTx && accounts.length
       ? await Promise.all([ctx.db.all('transactions'), ctx.db.all('categories')]) : [[], []];
+    const alertAt = await budgetAlertAt(ctx.db);
     const cur = settings.baseCurrency;
     const oldCopies = (await ctx.db.keys('statementFiles')).length;
     const tot = computeTotals(accounts, cur);
     const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
     const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
-    const [remOn, firstUse, lastBackup, snoozed] = await Promise.all([
-      ctx.db.getSetting<boolean>('backupReminder', true), ctx.db.getSetting<string | null>('firstUseAt', null),
+    const [remDays, firstUse, lastBackup, snoozed] = await Promise.all([
+      reminderDays(ctx.db), ctx.db.getSetting<string | null>('firstUseAt', null),
       ctx.db.getSetting<string | null>('lastBackupAt', null), ctx.db.getSetting<string | null>('backupReminderSnoozedUntil', null)]);
-    const reminderCard = backupReminderDue({ now: Date.now(), hasData: accounts.length + incomes.length > 0, enabled: remOn,
+    const reminderCard = backupReminderDue({ now: Date.now(), hasData: accounts.length + incomes.length > 0, intervalDays: remDays,
         firstUseAt: ts(firstUse), lastBackupAt: ts(lastBackup), snoozedUntil: ts(snoozed) })
       ? h('section', { class: 'card tip backup-reminder' },
           h('strong', {}, t('Time to save a backup')),
           h('p', { class: 'small' }, lastBackup
-            ? t('Your last backup is more than a month old. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')
+            ? t('Your last backup was on {date}. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.', { date: new Date(lastBackup).toLocaleDateString(locale()) })
             : t('You have not saved a backup yet. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')),
           h('div', { class: 'actions' },
             h('button', { class: 'btn primary', onclick: () => ctx.go('settings') }, t('Save a backup')),
@@ -56,7 +58,7 @@ export const homeView: FeatureModule = {
       return field(t('Main currency'), sel, t('Totals and budgets use this currency. You can change it any time in Settings.'));
     };
     const stat = (label: string, value: string, cls = '', sub?: string) =>
-      h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), h('strong', { class: `big ${cls}` }, value), sub ? h('small', { class: 'muted' }, sub) : null);
+      h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), secret(value, `big ${cls}`), sub ? h('small', { class: 'muted' }, sub) : null);
 
     const today = todayLocal();
     const cards: Record<HomeCardId, () => HTMLElement | null> = {
@@ -71,7 +73,7 @@ export const homeView: FeatureModule = {
           monthlyNet ? stat(t('Monthly take-home'), m(monthlyNet)) : null,
           tot.monthlyInterest ? stat(t('Interest per month (est.)'), m(tot.monthlyInterest), 'neg', t('At current balances and APRs')) : null),
         tot.skipped ? h('p', { class: 'muted small' }, tn(tot.skipped, '{n} account in another currency is not in these totals.', '{n} accounts in other currencies are not in these totals.')) : null),
-      budget: () => budgetCard(ctx, accounts, transactions, categories, cur, today),
+      budget: () => budgetCard(ctx, accounts, transactions, categories, cur, today, alertAt),
       cardPayments: () => cardPaymentsCard(ctx, accounts, today),
       week: () => weekCard(ctx, accounts, transactions, categories, cur, today, resolveWeekStart(settings.weekStart)),
       tips: () => tot.utilization !== null && tot.utilization > 0.3
@@ -80,7 +82,10 @@ export const homeView: FeatureModule = {
     };
 
     fill(root, 
-      h('header', { class: 'page-head' }, h('h1', {}, t('Overview'))),
+      h('header', { class: 'page-head' }, h('h1', {}, t('Overview')),
+        accounts.length ? h('button', { class: 'icon-btn eye-btn', 'aria-pressed': String(hideBalances()), 'aria-label': hideBalances() ? t('Show balances') : t('Hide balances'),
+          title: hideBalances() ? t('Show balances') : t('Hide balances'),
+          onclick: () => { setHideBalances(!hideBalances()); ctx.go('home'); } }, hideBalances() ? '🙈' : '👁') : null),
       installHint(),
       reminderCard,
       oldCopies
@@ -111,26 +116,26 @@ const shortDate = (d: string) => new Date(Number(d.slice(0, 4)), Number(d.slice(
 const daysBetween = (a: string, b: string) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000);
 
 /** How much of this budget month's budget is left. */
-function budgetCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[], transactions: Transaction[], categories: Category[], cur: string, today: string): HTMLElement | null {
+function budgetCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[], transactions: Transaction[], categories: Category[], cur: string, today: string, alertAt: number): HTMLElement | null {
   if (!categories.length) return null;
   const month = budgetMonthOf(today);
   const ids = baseIds(accounts, cur);
-  const s = summarizeMonth({ month, transactions: transactions.filter((x) => ids.has(x.accountId)), categories, today, uncategorizedId: UNCATEGORIZED_ID });
+  const s = summarizeMonth({ month, transactions: transactions.filter((x) => ids.has(x.accountId)), categories, today, uncategorizedId: UNCATEGORIZED_ID, nearLimit: alertAt });
   const budget = s.fixedBudget + s.variableBudget;
   const head = h('div', { class: 'row-between' }, h('h2', {}, t('Budget left this month')), h('button', { class: 'link', onclick: () => ctx.go('budget') }, t('Open')));
   const daysLeft = daysBetween(today, budgetMonthRange(month).end) + 1;
   if (budget <= 0) {
     return h('section', { class: 'card' }, head,
-      h('p', { class: 'small' }, t('Spent {amount} so far. Set monthly budgets to see what is left.', { amount: ctx.money(s.spending, cur) })),
+      h('p', { class: 'small' }, secret(t('Spent {amount} so far. Set monthly budgets to see what is left.', { amount: ctx.money(s.spending, cur) }))),
       h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ctx.go('budget') }, t('Set budgets'))));
   }
   const left = budget - s.spending;
   const bar = h('i', {});
   bar.style.width = `${Math.min(100, (s.spending / budget) * 100)}%`;
   return h('section', { class: 'card' }, head,
-    h('strong', { class: `big ${left < 0 ? 'neg' : ''}` }, left < 0 ? t('{amount} over', { amount: ctx.money(-left, cur) }) : ctx.money(left, cur)),
-    h('div', { class: `home-bar ${left < 0 ? 'over' : s.spending / budget >= 0.9 ? 'near' : ''}` }, bar),
-    h('p', { class: 'small muted' }, tn(daysLeft, '{spent} of {budget} spent · {n} day left', '{spent} of {budget} spent · {n} days left', { spent: ctx.money(s.spending, cur), budget: ctx.money(budget, cur) })),
+    secret(left < 0 ? t('{amount} over', { amount: ctx.money(-left, cur) }) : ctx.money(left, cur), `big ${left < 0 ? 'neg' : ''}`),
+    h('div', { class: `home-bar ${left < 0 ? 'over' : s.spending / budget >= alertAt ? 'near' : ''}` }, bar),
+    h('p', { class: 'small muted' }, secret(tn(daysLeft, '{spent} of {budget} spent · {n} day left', '{spent} of {budget} spent · {n} days left', { spent: ctx.money(s.spending, cur), budget: ctx.money(budget, cur) }))),
     s.over.length ? h('p', { class: 'small neg' }, tn(s.over.length, '{n} category is over budget: {list}', '{n} categories are over budget: {list}', { list: s.over.slice(0, 3).map((l) => l.name).join(', ') })) : null);
 }
 
@@ -146,7 +151,7 @@ function cardPaymentsCard(ctx: Parameters<typeof homeView.render>[1], accounts: 
         : days === 0 ? t('Due today') : days === 1 ? t('Due tomorrow') : t('Due {date} · in {n} days', { date: shortDate(p.due), n: days! });
       return h('li', {},
         h('span', {}, h('strong', {}, p.account.name + (p.account.last4 ? ` ·${p.account.last4}` : '')), h('small', { class: `muted ${days !== null && days <= 3 ? 'neg' : ''}` }, when)),
-        h('span', { class: 'right' }, h('strong', {}, ctx.money(p.minimum, p.account.currency)), h('small', { class: 'muted' }, t('minimum'))));
+        h('span', { class: 'right' }, secret(ctx.money(p.minimum, p.account.currency), 'strong'), h('small', { class: 'muted' }, t('minimum'))));
     })));
 }
 
@@ -156,6 +161,6 @@ function weekCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[
   const w = weekSpending(transactions, categories, today, firstDay, baseIds(accounts, cur));
   return h('section', { class: 'card' },
     h('h2', {}, t('Spending this week')),
-    h('strong', { class: 'big' }, ctx.money(w.thisWeek, cur)),
-    h('p', { class: 'small muted' }, t('Since {date} · last week {amount}', { date: shortDate(w.start), amount: ctx.money(w.lastWeek, cur) })));
+    secret(ctx.money(w.thisWeek, cur), 'big'),
+    h('p', { class: 'small muted' }, secret(t('Since {date} · last week {amount}', { date: shortDate(w.start), amount: ctx.money(w.lastWeek, cur) }))));
 }

@@ -140,3 +140,9 @@ ol { padding-left: 20px; margin: 8px 0; }
 .help-topic ol, .help-topic ul { padding-left: 20px; margin-top: 0; }
 .help-topic li { margin: 0 0 8px; line-height: 1.45; }
 .sync-done { border-color: color-mix(in srgb, var(--pos) 45%, var(--line)); }
+
+/* Hide balances: masked amounts until tapped */
+.masked { cursor: pointer; letter-spacing: 0.08em; color: var(--muted); border-radius: 6px; }
+.masked.revealed { color: inherit; letter-spacing: normal; }
+.masked:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eye-btn[aria-pressed="true"] { color: var(--accent); }
