@@ -7,7 +7,7 @@ import { extractLines, type TextLine } from '../src/modules/import-budget/extrac
 import { parseStatement, parseMoney } from '../src/modules/import-budget/parseStatement.ts';
 import { categorize, normalizeMerchant, recategorize, suggestRuleText, DEFAULT_CATEGORIES } from '../src/modules/import-budget/categorize.ts';
 import { buildImport } from '../src/modules/import-budget/importStatement.ts';
-import { summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
+import { budgetAlertAt, summarizeMonth, suggestBudgets } from '../src/modules/import-budget/budgetSummary.ts';
 import type { Account, Category, CategoryRule, ImportBatch, Transaction } from '../src/lib/types.ts';
 import { layoutReport } from '../src/modules/import-budget/layoutReport.ts';
 import { migrateCategories } from '../src/modules/import-budget/categoryMigration.ts';
@@ -247,6 +247,18 @@ describe('summarizeMonth', () => {
     t('2026-11-20', -50000, 'xfer'), // card payment ignored
     t('2026-10-30', -99999, 'food'), // other month ignored
   ];
+  it('uses the warning level chosen in Settings', async () => {
+    const at = (nearLimit: number) => summarizeMonth({ month: '2026-11', transactions: txs, categories: c, nearLimit }).lines.find((l) => l.categoryId === 'food')!.status;
+    expect(at(0.99)).toBe('ok'); // 98.75% used
+    expect(at(0.75)).toBe('near');
+    const fixedNear = summarizeMonth({ month: '2026-11', transactions: txs, categories: c, nearLimit: 0.5 }).lines.find((l) => l.categoryId === 'rent')!.status;
+    expect(fixedNear).toBe('ok'); // fixed bills never warn
+    const db = (v: unknown) => ({ getSetting: async <T,>(_k: string, f: T) => (v === undefined ? f : v as T) });
+    expect(await budgetAlertAt(db(undefined))).toBe(0.9);
+    expect(await budgetAlertAt(db(75))).toBe(0.75);
+    expect(await budgetAlertAt(db('junk'))).toBe(0.9);
+    expect(await budgetAlertAt(db(0))).toBe(0.9);
+  });
   it('computes totals, statuses and ordering by hand', () => {
     const s = summarizeMonth({ month: '2026-11', transactions: txs, categories: c });
     expect(s.income).toBe(430000);

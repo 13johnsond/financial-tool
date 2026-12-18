@@ -7,7 +7,7 @@
  *    lowers Shopping). It can go below 0 if refunds exceed purchases; shown as 0 spent.
  *  - Transfers (card payments, moving money between your own accounts) are left out of spending,
  *    because the purchases on the card were already counted. Counting both would double count.
- *  - "Near limit" = 90% or more of a variable budget used. GUESS.
+ *  - "Near limit" = 90% or more of a variable budget used by default; the user can change it in Settings.
  *  - Pace: compares spending so far with how far through the month we are, for the current month.
  */
 import type { Category, Cents, ID, Transaction } from '../../lib/types';
@@ -44,6 +44,15 @@ export interface MonthSummary {
 }
 
 export const NEAR_LIMIT = 0.9;
+/** Settings choices for the "near limit" warning, in percent. */
+export const ALERT_CHOICES = [50, 75, 80, 90, 95];
+export const ALERT_KEY = 'budgetAlertPct';
+
+/** The user's warning threshold as a fraction (0.9 = 90%). Bad or missing values fall back to 90%. */
+export async function budgetAlertAt(db: { getSetting<T>(key: string, fallback: T): Promise<T> }): Promise<number> {
+  const pct = await db.getSetting<number>(ALERT_KEY, NEAR_LIMIT * 100);
+  return typeof pct === 'number' && pct > 0 && pct <= 100 ? pct / 100 : NEAR_LIMIT;
+}
 
 export function summarizeMonth(args: {
   month: string; // 'YYYY-MM'
@@ -54,6 +63,8 @@ export function summarizeMonth(args: {
   /** Today's date 'YYYY-MM-DD', used for pace in the current month. */
   today?: string;
   uncategorizedId?: ID;
+  /** Warn ("near") once this share of a variable budget is used. Default 0.9. */
+  nearLimit?: number;
 }): MonthSummary {
   const { month, categories } = args;
   const byId = new Map(categories.map((c) => [c.id, c]));
@@ -95,7 +106,7 @@ export function summarizeMonth(args: {
     const kind = c?.kind ?? 'variable';
     // A fixed bill landing exactly on budget is expected, so "near" is only for variable spending.
     const status: BudgetStatus =
-      budget <= 0 ? 'no-budget' : spent > budget ? 'over' : kind === 'variable' && pct! >= NEAR_LIMIT ? 'near' : 'ok';
+      budget <= 0 ? 'no-budget' : spent > budget ? 'over' : kind === 'variable' && pct! >= (args.nearLimit ?? NEAR_LIMIT) ? 'near' : 'ok';
     const line: CategoryLine = {
       categoryId: id,
       name: c?.name ?? 'Uncategorized',
