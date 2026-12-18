@@ -19,6 +19,7 @@ import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { lang, langPref, setLangPref, t } from './lib/i18n';
+import { APP_NAME } from './lib/brand';
 import { loadLock, saveLock, shouldRelock } from './lib/lock';
 import { showLockScreen } from './views/lock';
 
@@ -30,7 +31,7 @@ async function start() {
   applyTheme();
   watchSystemTheme();
   // Name used when adding to the Home Screen.
-  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', t('Finances'));
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', APP_NAME);
   let db: DB;
   try {
     db = await DB.open();
@@ -106,7 +107,7 @@ async function start() {
     }
     if (my !== seq) return;
     main.replaceChildren(root);
-    document.title = `${mod.title} · ${t('Finances')}`;
+    document.title = `${mod.title} · ${APP_NAME}`;
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);

@@ -10,7 +10,6 @@ export const ES: Record<string, string> = {
     'Este navegador está bloqueando el almacenamiento en el dispositivo (la navegación privada puede hacerlo). Abre la app en una ventana normal de Safari o Chrome.',
   'Main': 'Principal',
   'Something went wrong': 'Algo salió mal',
-  'Finances': 'Finanzas',
   'Ready to work offline': 'Lista para usarse sin conexión',
   'Close': 'Cerrar',
   'Back': 'Atrás',
@@ -33,14 +32,14 @@ export const ES: Record<string, string> = {
   // Storage and backup errors
   'Wrong passphrase, or the file is damaged.': 'La contraseña no es correcta o el archivo está dañado.',
   'Close other tabs of this app and try again.': 'Cierra las demás pestañas de esta app e inténtalo de nuevo.',
-  'This file is not a Financial Tool backup.': 'Este archivo no es una copia de seguridad de esta app.',
+  'This file is not an {app} backup.': 'Este archivo no es una copia de seguridad de {app}.',
   'This backup was made by a newer version of the app. Update the app first.': 'Esta copia de seguridad se hizo con una versión más nueva de la app. Actualiza la app primero.',
   'Backup is damaged ({part}).': 'La copia de seguridad está dañada ({part}).',
 
   // Home
   'Home': 'Inicio',
   'Overview': 'Resumen',
-  'Welcome': 'Te damos la bienvenida',
+  'Welcome to {app}': 'Te damos la bienvenida a {app}',
   'Everything you enter is saved only on this device. Nothing is uploaded, and there are no accounts, ads or tracking.':
     'Todo lo que escribes se guarda solo en este dispositivo. No se sube nada, y no hay registro de usuarios, anuncios ni rastreo.',
   'Add an account': 'Agregar una cuenta',
@@ -783,7 +782,7 @@ export const ES: Record<string, string> = {
   // Help
   "Help": "Ayuda",
   "How it works": "Cómo funciona",
-  "A short guide to each part of the app. Tap a topic to open it.": "Una guía breve de cada parte de la app. Toca un tema para abrirlo.",
+  "A short guide to each part of {app}. Tap a topic to open it.": "Una guía breve de cada parte de {app}. Toca un tema para abrirlo.",
   "Install on iPhone": "Instalar en iPhone",
   "Open the app’s link in Safari.": "Abre el enlace de la app en Safari.",
   "From now on, open the app from its icon on your Home Screen.": "A partir de ahora, abre la app desde su icono en la pantalla de inicio.",

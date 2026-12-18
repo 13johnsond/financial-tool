@@ -1,5 +1,5 @@
 /**
- * Shared data model for the Financial Tool.
+ * Shared data model for M&D Financing.
  * RULES (all modules):
  *  - Money is ALWAYS integer cents (number). $12.34 => 1234. Never floats of dollars.
  *  - Dates are 'YYYY-MM-DD' strings (local calendar date, no time zone).

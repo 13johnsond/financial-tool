@@ -3,6 +3,7 @@
  * Bump DB_VERSION and add a step in upgrade() to change the schema; never delete user data in an upgrade.
  */
 import { t } from './i18n';
+import { APP_NAME } from './brand';
 import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, StatementFile, Transaction } from './types';
 
 export const DB_NAME = 'financial-tool';
@@ -276,7 +277,7 @@ export class DB {
 export function validateBackup(b: unknown): asserts b is BackupFile {
   const x = b as BackupFile;
   if (!x || typeof x !== 'object' || x.app !== 'financial-tool' || typeof x.data !== 'object' || x.data === null) {
-    throw new Error(t('This file is not a Financial Tool backup.'));
+    throw new Error(t('This file is not an {app} backup.', { app: APP_NAME }));
   }
   if (typeof x.schemaVersion !== 'number' || x.schemaVersion > DB_VERSION) {
     throw new Error(t('This backup was made by a newer version of the app. Update the app first.'));
