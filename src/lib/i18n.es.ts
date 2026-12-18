@@ -3,7 +3,10 @@
  * "alquiler" (not "renta", which means income in Spain), no "coche/carro" or "móvil/celular".
  * Keys are the exact English text used in t(). Keep every {placeholder} from the English text.
  */
+import { BILLS_ES } from '../modules/bills/i18n.es';
+
 export const ES: Record<string, string> = {
+  ...BILLS_ES,
   // App shell
   'Storage unavailable': 'Almacenamiento no disponible',
   'This browser is blocking on-device storage (private browsing can do this). Open the app in a normal Safari or Chrome window.':

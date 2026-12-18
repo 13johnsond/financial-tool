@@ -6,5 +6,6 @@
 import type { FeatureModule } from '../lib/module';
 import { budgetModule, importModule, statementsModule, transactionsModule } from './import-budget';
 import { calculatorModules } from './calculators';
+import { billsModule } from './bills';
 
-export const featureModules: FeatureModule[] = [budgetModule, transactionsModule, importModule, statementsModule, ...calculatorModules];
+export const featureModules: FeatureModule[] = [budgetModule, transactionsModule, billsModule, importModule, statementsModule, ...calculatorModules];
