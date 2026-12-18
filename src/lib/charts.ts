@@ -155,7 +155,9 @@ export function lineChart(o: LineChartOptions): HTMLElement {
   const hide = () => { active = -1; cross.replaceChildren(); tip.hidden = true; };
   const fromPointer = (e: PointerEvent) => {
     const r = svg.getBoundingClientRect();
-    show(nearestIndex(e.clientX - r.left - geom.left, geom.w, n));
+    // Screen pixels to chart units: they differ when the text size setting zooms the page.
+    const k = r.width > 0 ? drawnWidth / r.width : 1;
+    show(nearestIndex((e.clientX - r.left) * k - geom.left, geom.w, n));
   };
   svg.addEventListener('pointerdown', fromPointer);
   svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) fromPointer(e); });
@@ -186,6 +188,12 @@ function observeWidth(el: HTMLElement, draw: (w: number) => void): void {
 
 // ---------- Segmented bar (spending by category) ----------
 
+/** Uses the part's own color (picked by the user for its category) in place of the position color. */
+function tint<E extends HTMLElement | SVGElement>(el: E, p: Part): E {
+  if (p.color && /^#[0-9a-f]{6}$/i.test(p.color)) el.style.setProperty('--c', p.color);
+  return el;
+}
+
 /**
  * One whole split into parts: a single bar cut into segments, with a legend that lists every part's
  * amount and share. Colors go by position in the (already sorted) list, which is the order the legend shows.
@@ -200,8 +208,8 @@ export function segmentedBar(parts: Part[], format: (v: number) => string, label
     const seg = h('i', { class: cls });
     seg.style.flexGrow = String(p.value);
     seg.style.setProperty('--d', `${i * 60}ms`);
-    bar.append(seg);
-    legend.append(h('li', {}, h('i', { class: `key-box ${cls}` }), h('span', { class: 'seg-name' }, p.label),
+    bar.append(tint(seg, p));
+    legend.append(h('li', {}, tint(h('i', { class: `key-box ${cls}` }), p), h('span', { class: 'seg-name' }, p.label),
       h('span', { class: 'seg-pct' }, `${pct < 1 && pct > 0 ? '<1' : Math.round(pct)}%`), h('strong', { class: 'seg-amt' }, format(p.value))));
   });
   return h('figure', { class: 'chart' }, bar, legend);
@@ -327,6 +335,7 @@ export function donutChart(o: DonutOptions): HTMLElement {
       seg = s('path', { d: `M${point(start)}A${r},${r} 0 ${large} 1 ${point(end)}`, pathLength: 1 });
     }
     seg.setAttribute('class', `donut-seg ${cls(p, i)}`);
+    tint(seg, p);
     seg.style.setProperty('--d', `${i * 70}ms`);
     seg.addEventListener('click', () => pick(i));
     segs.push(seg);
@@ -346,7 +355,7 @@ export function donutChart(o: DonutOptions): HTMLElement {
   o.parts.forEach((p, i) => {
     const pct = percentLabel(p.value, total);
     const btn = h('button', { type: 'button', class: 'donut-row', 'aria-pressed': 'false' },
-      h('i', { class: `key-box ${cls(p, i)}` }), h('span', { class: 'seg-name' }, p.label),
+      tint(h('i', { class: `key-box ${cls(p, i)}` }), p), h('span', { class: 'seg-name' }, p.label),
       h('span', { class: 'seg-pct' }, `${pct}%`), h('strong', { class: 'seg-amt' }, o.format(p.value)));
     btn.addEventListener('click', () => pick(i));
     rows.push(btn);

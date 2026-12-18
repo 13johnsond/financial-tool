@@ -124,7 +124,11 @@ export interface Category {
   kind: CategoryKind;
   /** Monthly budget in cents (0 = no budget). */
   monthlyBudget: Cents;
+  /** #rrggbb picked in Settings > Categories; none = charts color it by position. */
   color?: string;
+  /** Emoji picked in Settings > Categories; none = the starter icon, '' = no icon. */
+  icon?: string;
+  /** Hidden: left out of pickers and budgets (its past spending still counts). */
   archived?: boolean;
 }
 

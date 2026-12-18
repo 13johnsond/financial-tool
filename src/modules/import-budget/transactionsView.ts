@@ -3,6 +3,7 @@
  * are), searchable and filterable by account, month or year, category and money in/out, with
  * recategorizing. Also the data check (counts only) to share when something looks wrong.
  */
+import { categoryLabel } from './categoryLook';
 import type { AppContext, FeatureModule } from '../../lib/module';
 import { h, sheet } from '../../lib/dom';
 import { locale, t, tn } from '../../lib/i18n';
@@ -67,7 +68,7 @@ async function draw2(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, s
     ...months.map((m) => h('option', { value: m, selected: f.period === m }, monthName(m))));
   perSel.addEventListener('change', () => set({ period: perSel.value || undefined }));
   const catSel = h('select', { 'aria-label': t('Category') }, h('option', { value: '' }, t('All categories')),
-    ...categories.filter((c) => !c.archived || f.categoryId === c.id).map((c) => h('option', { value: c.id, selected: f.categoryId === c.id }, c.name)),
+    ...categories.filter((c) => !c.archived || f.categoryId === c.id).map((c) => h('option', { value: c.id, selected: f.categoryId === c.id }, categoryLabel(c))),
     h('option', { value: NO_CATEGORY, selected: f.categoryId === NO_CATEGORY }, t('No category')));
   catSel.addEventListener('change', () => set({ categoryId: catSel.value || undefined }));
   const dirSel = h('select', { 'aria-label': t('Money in or out') }, h('option', { value: '' }, t('Money in and out')),

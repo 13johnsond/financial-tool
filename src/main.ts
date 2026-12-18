@@ -14,6 +14,7 @@ import { settingsView } from './views/settings';
 import { moreView } from './views/more';
 import { helpView } from './views/help';
 import { syncView } from './views/sync';
+import { categoriesView } from './views/categories';
 import { featureModules } from './modules';
 import { requestPersistence, isStandalone } from './lib/install';
 import { applyTheme, watchSystemTheme } from './lib/theme';
@@ -60,7 +61,8 @@ async function start() {
   const moreItems = () => [...overflow, ...featureModules.filter((m) => m.placement === 'more'), syncView, settingsView, helpView];
   const more = moreView(moreItems);
   tabs.push(more);
-  const all = new Map<string, FeatureModule>([...tabs, ...moreItems()].map((m) => [m.id, m]));
+  // categoriesView is opened from Settings and Budget, so it has a route but no place in the menus.
+  const all = new Map<string, FeatureModule>([...tabs, ...moreItems(), categoriesView].map((m) => [m.id, m]));
 
   const main = h('main', { id: 'view', tabindex: -1 });
   const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
