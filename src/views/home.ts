@@ -1,10 +1,18 @@
+import './home.css';
 import type { FeatureModule } from '../lib/module';
 import { field, fill, h, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
 import { computeTotals, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
-import { t, tn } from '../lib/i18n';
+import { locale, t, tn } from '../lib/i18n';
 import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
+import { todayLocal } from '../lib/id';
+import { summarizeMonth } from '../modules/import-budget/budgetSummary';
+import { UNCATEGORIZED_ID } from '../modules/import-budget/categorize';
+import { budgetMonthOf, budgetMonthRange, resolveWeekStart } from '../lib/period';
+import { upcomingCardPayments, visibleCards, weekSpending, type HomeCardId } from '../lib/homeLayout';
+import { loadHomeLayout, openHomeEditor } from './homeEditor';
+import type { Account, Category, Transaction } from '../lib/types';
 
 export const homeView: FeatureModule = {
   id: 'home',
@@ -12,7 +20,11 @@ export const homeView: FeatureModule = {
   icon: '🏠',
   placement: 'tab',
   async render(root, ctx) {
-    const [settings, accounts, incomes] = await Promise.all([ctx.db.settings(), ctx.db.all('accounts'), ctx.db.all('incomes')]);
+    const [settings, accounts, incomes, layout] = await Promise.all([ctx.db.settings(), ctx.db.all('accounts'), ctx.db.all('incomes'), loadHomeLayout(ctx)]);
+    const shown = visibleCards(layout);
+    const needTx = shown.includes('budget') || shown.includes('week');
+    const [transactions, categories]: [Transaction[], Category[]] = needTx && accounts.length
+      ? await Promise.all([ctx.db.all('transactions'), ctx.db.all('categories')]) : [[], []];
     const cur = settings.baseCurrency;
     const oldCopies = (await ctx.db.keys('statementFiles')).length;
     const tot = computeTotals(accounts, cur);
@@ -45,6 +57,27 @@ export const homeView: FeatureModule = {
     const stat = (label: string, value: string, cls = '', sub?: string) =>
       h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), h('strong', { class: `big ${cls}` }, value), sub ? h('small', { class: 'muted' }, sub) : null);
 
+    const today = todayLocal();
+    const cards: Record<HomeCardId, () => HTMLElement | null> = {
+      totals: () => h('div', {},
+        h('section', { class: 'card stats' },
+          stat(t('Net worth'), m(tot.netWorth), tot.netWorth < 0 ? 'neg' : ''),
+          stat(t('Cash'), m(tot.cash)),
+          stat(t('Investments'), m(tot.investments)),
+          stat(t('Credit card debt'), m(tot.cardDebt), tot.cardDebt > 0 ? 'neg' : '',
+            tot.utilization !== null ? t('{pct}% of limits used', { pct: Math.round(tot.utilization * 100) }) : undefined),
+          tot.otherDebt ? stat(t('Loans'), m(tot.otherDebt), 'neg') : null,
+          monthlyNet ? stat(t('Monthly take-home'), m(monthlyNet)) : null,
+          tot.monthlyInterest ? stat(t('Interest per month (est.)'), m(tot.monthlyInterest), 'neg', t('At current balances and APRs')) : null),
+        tot.skipped ? h('p', { class: 'muted small' }, tn(tot.skipped, '{n} account in another currency is not in these totals.', '{n} accounts in other currencies are not in these totals.')) : null),
+      budget: () => budgetCard(ctx, accounts, transactions, categories, cur, today),
+      cardPayments: () => cardPaymentsCard(ctx, accounts, today),
+      week: () => weekCard(ctx, accounts, transactions, categories, cur, today, resolveWeekStart(settings.weekStart)),
+      tips: () => tot.utilization !== null && tot.utilization > 0.3
+        ? h('section', { class: 'card tip' }, h('strong', {}, t('Tip:') + ' '), t('Your cards are {pct}% used. Keeping this under 30% usually helps credit scores.', { pct: Math.round(tot.utilization * 100) }))
+        : null,
+    };
+
     fill(root, 
       h('header', { class: 'page-head' }, h('h1', {}, t('Overview'))),
       installHint(),
@@ -65,19 +98,63 @@ export const homeView: FeatureModule = {
               h('button', { class: 'btn', onclick: () => ctx.go('accounts') }, t('Add an account')),
               h('button', { class: 'btn', onclick: () => ctx.go('income') }, t('Add income')),
               h('button', { class: 'btn', onclick: () => ctx.go('help') }, t('How it works'))))
-        : h('section', { class: 'card stats' },
-            stat(t('Net worth'), m(tot.netWorth), tot.netWorth < 0 ? 'neg' : ''),
-            stat(t('Cash'), m(tot.cash)),
-            stat(t('Investments'), m(tot.investments)),
-            stat(t('Credit card debt'), m(tot.cardDebt), tot.cardDebt > 0 ? 'neg' : '',
-              tot.utilization !== null ? t('{pct}% of limits used', { pct: Math.round(tot.utilization * 100) }) : undefined),
-            tot.otherDebt ? stat(t('Loans'), m(tot.otherDebt), 'neg') : null,
-            monthlyNet ? stat(t('Monthly take-home'), m(monthlyNet)) : null,
-            tot.monthlyInterest ? stat(t('Interest per month (est.)'), m(tot.monthlyInterest), 'neg', t('At current balances and APRs')) : null),
-      tot.skipped ? h('p', { class: 'muted small' }, tn(tot.skipped, '{n} account in another currency is not in these totals.', '{n} accounts in other currencies are not in these totals.')) : null,
-      tot.utilization !== null && tot.utilization > 0.3
-        ? h('section', { class: 'card tip' }, h('strong', {}, t('Tip:') + ' '), t('Your cards are {pct}% used. Keeping this under 30% usually helps credit scores.', { pct: Math.round(tot.utilization * 100) }))
         : null,
+      ...(accounts.length ? shown.map((id) => cards[id]()) : []),
+      accounts.length ? h('div', { class: 'actions center home-customize' }, h('button', { class: 'btn small', onclick: () => void openHomeEditor(ctx, () => ctx.go('home')) }, t('Customize Home'))) : null,
     );
   },
 };
+
+const baseIds = (accounts: Account[], cur: string) => new Set(accounts.filter((a) => a.currency === cur).map((a) => a.id));
+const shortDate = (d: string) => new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))).toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
+const daysBetween = (a: string, b: string) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000);
+
+/** How much of this budget month's budget is left. */
+function budgetCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[], transactions: Transaction[], categories: Category[], cur: string, today: string): HTMLElement | null {
+  if (!categories.length) return null;
+  const month = budgetMonthOf(today);
+  const ids = baseIds(accounts, cur);
+  const s = summarizeMonth({ month, transactions: transactions.filter((x) => ids.has(x.accountId)), categories, today, uncategorizedId: UNCATEGORIZED_ID });
+  const budget = s.fixedBudget + s.variableBudget;
+  const head = h('div', { class: 'row-between' }, h('h2', {}, t('Budget left this month')), h('button', { class: 'link', onclick: () => ctx.go('budget') }, t('Open')));
+  const daysLeft = daysBetween(today, budgetMonthRange(month).end) + 1;
+  if (budget <= 0) {
+    return h('section', { class: 'card' }, head,
+      h('p', { class: 'small' }, t('Spent {amount} so far. Set monthly budgets to see what is left.', { amount: ctx.money(s.spending, cur) })),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => ctx.go('budget') }, t('Set budgets'))));
+  }
+  const left = budget - s.spending;
+  const bar = h('i', {});
+  bar.style.width = `${Math.min(100, (s.spending / budget) * 100)}%`;
+  return h('section', { class: 'card' }, head,
+    h('strong', { class: `big ${left < 0 ? 'neg' : ''}` }, left < 0 ? t('{amount} over', { amount: ctx.money(-left, cur) }) : ctx.money(left, cur)),
+    h('div', { class: `home-bar ${left < 0 ? 'over' : s.spending / budget >= 0.9 ? 'near' : ''}` }, bar),
+    h('p', { class: 'small muted' }, tn(daysLeft, '{spent} of {budget} spent · {n} day left', '{spent} of {budget} spent · {n} days left', { spent: ctx.money(s.spending, cur), budget: ctx.money(budget, cur) })),
+    s.over.length ? h('p', { class: 'small neg' }, tn(s.over.length, '{n} category is over budget: {list}', '{n} categories are over budget: {list}', { list: s.over.slice(0, 3).map((l) => l.name).join(', ') })) : null);
+}
+
+/** Cards with a balance, soonest payment first. */
+function cardPaymentsCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[], today: string): HTMLElement | null {
+  const list = upcomingCardPayments(accounts, today);
+  if (!list.length) return null;
+  return h('section', { class: 'card' },
+    h('div', { class: 'row-between' }, h('h2', {}, t('Upcoming card payments')), h('button', { class: 'link', onclick: () => ctx.go('accounts') }, t('Cards'))),
+    h('ul', { class: 'home-list' }, list.slice(0, 4).map((p) => {
+      const days = p.due ? daysBetween(today, p.due) : null;
+      const when = p.due === undefined ? t('No due date set')
+        : days === 0 ? t('Due today') : days === 1 ? t('Due tomorrow') : t('Due {date} · in {n} days', { date: shortDate(p.due), n: days! });
+      return h('li', {},
+        h('span', {}, h('strong', {}, p.account.name + (p.account.last4 ? ` ·${p.account.last4}` : '')), h('small', { class: `muted ${days !== null && days <= 3 ? 'neg' : ''}` }, when)),
+        h('span', { class: 'right' }, h('strong', {}, ctx.money(p.minimum, p.account.currency)), h('small', { class: 'muted' }, t('minimum'))));
+    })));
+}
+
+/** Spending since the first day of this week, next to last week. */
+function weekCard(ctx: Parameters<typeof homeView.render>[1], accounts: Account[], transactions: Transaction[], categories: Category[], cur: string, today: string, firstDay: number): HTMLElement | null {
+  if (!transactions.length) return null;
+  const w = weekSpending(transactions, categories, today, firstDay, baseIds(accounts, cur));
+  return h('section', { class: 'card' },
+    h('h2', {}, t('Spending this week')),
+    h('strong', { class: 'big' }, ctx.money(w.thisWeek, cur)),
+    h('p', { class: 'small muted' }, t('Since {date} · last week {amount}', { date: shortDate(w.start), amount: ctx.money(w.lastWeek, cur) })));
+}

@@ -8,6 +8,7 @@ import { runPrivacyCleanup } from '../modules/import-budget/privacyCleanup';
 import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
 import { lockSettingsCard } from './lockSettings';
+import { formatSettingsCards } from './formatSettings';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
 import { setThemePref, themePref, type ThemePref } from '../lib/theme';
 
@@ -70,6 +71,7 @@ export const settingsView: FeatureModule = {
     const reminder = h('input', { type: 'checkbox', checked: await ctx.db.getSetting<boolean>('backupReminder', true) });
     reminder.addEventListener('change', async () => { await ctx.db.setSetting('backupReminder', reminder.checked); ctx.toast(t('Saved')); });
     const lockCard = await lockSettingsCard(ctx, () => ctx.go('settings'));
+    const formatCards = await formatSettingsCards(ctx);
     const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null;
     const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
 
@@ -88,6 +90,7 @@ export const settingsView: FeatureModule = {
         field(t('Appearance'), themeSel),
         field(t('Main currency'), cur, t('Totals are shown in this currency.')),
         h('label', { class: 'switch' }, rates, h('span', {}, t('Allow downloading exchange rates')), h('small', { class: 'hint' }, t('Off: you type rates in yourself.')))),
+      ...formatCards,
       h('section', { class: 'card' }, h('h2', {}, t('Backup')),
         h('p', { class: 'small muted' }, lastBackup ? t('Last backup: {date}', { date: new Date(lastBackup).toLocaleDateString(locale()) }) : t('No backup saved yet.')),
         h('p', { class: 'small' }, t('Use a backup to move your data to a new phone or computer, or to keep it safe. Add a passphrase so the file is unreadable without it (if you forget the passphrase, the backup cannot be opened).')),

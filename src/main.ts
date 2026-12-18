@@ -52,6 +52,7 @@ async function start() {
   if (initialLock) await showLockScreen(initialLock, eraseEverything);
   // Data saved by older versions: remove personal details (names, ID numbers, full account numbers).
   try { await runPrivacyCleanup(repoFromDb(db)); } catch (e) { console.error(e); }
+  await db.settings(); // loads the budget month start day used by the Budget screen
   if (!(await db.getSetting<string | null>('firstUseAt', null))) await db.setSetting('firstUseAt', new Date().toISOString());
 
   const modTabs = featureModules.filter((m) => m.placement === 'tab');

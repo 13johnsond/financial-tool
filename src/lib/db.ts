@@ -4,6 +4,7 @@
  */
 import { t } from './i18n';
 import type { Account, Category, CategoryRule, ImportBatch, IncomeSource, SettingRecord, Settings, StatementFile, Transaction } from './types';
+import { setBudgetMonthStart } from './period';
 
 export const DB_NAME = 'financial-tool';
 export const DB_VERSION = 3;
@@ -231,7 +232,9 @@ export class DB {
     await this.put('settings', { key, value });
   }
   async settings(): Promise<Settings> {
-    return this.getSetting<Settings>('app', DEFAULT_SETTINGS).then((s) => ({ ...DEFAULT_SETTINGS, ...s }));
+    const s = { ...DEFAULT_SETTINGS, ...(await this.getSetting<Settings>('app', DEFAULT_SETTINGS)) };
+    setBudgetMonthStart(s.budgetMonthStartDay); // keep budget math in step after Settings, sync or restore
+    return s;
   }
   async saveSettings(s: Partial<Settings>): Promise<Settings> {
     const next = { ...(await this.settings()), ...s };
