@@ -3,8 +3,9 @@ import { field, fill, h, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
 import { computeTotals, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
-import { t, tn } from '../lib/i18n';
-import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
+import { locale, t, tn } from '../lib/i18n';
+import { backupReminderDue, reminderDays, SNOOZE_MS } from '../lib/lock';
+import { hideBalances, secret, setHideBalances } from '../lib/privacy';
 
 export const homeView: FeatureModule = {
   id: 'home',
@@ -19,15 +20,15 @@ export const homeView: FeatureModule = {
     const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
     const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
-    const [remOn, firstUse, lastBackup, snoozed] = await Promise.all([
-      ctx.db.getSetting<boolean>('backupReminder', true), ctx.db.getSetting<string | null>('firstUseAt', null),
+    const [remDays, firstUse, lastBackup, snoozed] = await Promise.all([
+      reminderDays(ctx.db), ctx.db.getSetting<string | null>('firstUseAt', null),
       ctx.db.getSetting<string | null>('lastBackupAt', null), ctx.db.getSetting<string | null>('backupReminderSnoozedUntil', null)]);
-    const reminderCard = backupReminderDue({ now: Date.now(), hasData: accounts.length + incomes.length > 0, enabled: remOn,
+    const reminderCard = backupReminderDue({ now: Date.now(), hasData: accounts.length + incomes.length > 0, intervalDays: remDays,
         firstUseAt: ts(firstUse), lastBackupAt: ts(lastBackup), snoozedUntil: ts(snoozed) })
       ? h('section', { class: 'card tip backup-reminder' },
           h('strong', {}, t('Time to save a backup')),
           h('p', { class: 'small' }, lastBackup
-            ? t('Your last backup is more than a month old. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')
+            ? t('Your last backup was on {date}. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.', { date: new Date(lastBackup).toLocaleDateString(locale()) })
             : t('You have not saved a backup yet. Your data lives only on this device, so a backup is the only way to get it back if the phone is lost or replaced.')),
           h('div', { class: 'actions' },
             h('button', { class: 'btn primary', onclick: () => ctx.go('settings') }, t('Save a backup')),
@@ -43,10 +44,13 @@ export const homeView: FeatureModule = {
       return field(t('Main currency'), sel, t('Totals and budgets use this currency. You can change it any time in Settings.'));
     };
     const stat = (label: string, value: string, cls = '', sub?: string) =>
-      h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), h('strong', { class: `big ${cls}` }, value), sub ? h('small', { class: 'muted' }, sub) : null);
+      h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), secret(value, `big ${cls}`), sub ? h('small', { class: 'muted' }, sub) : null);
 
     fill(root, 
-      h('header', { class: 'page-head' }, h('h1', {}, t('Overview'))),
+      h('header', { class: 'page-head' }, h('h1', {}, t('Overview')),
+        accounts.length ? h('button', { class: 'icon-btn eye-btn', 'aria-pressed': String(hideBalances()), 'aria-label': hideBalances() ? t('Show balances') : t('Hide balances'),
+          title: hideBalances() ? t('Show balances') : t('Hide balances'),
+          onclick: () => { setHideBalances(!hideBalances()); ctx.go('home'); } }, hideBalances() ? '🙈' : '👁') : null),
       installHint(),
       reminderCard,
       oldCopies

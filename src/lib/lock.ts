@@ -139,17 +139,30 @@ export async function verifyBiometrics(credId: string): Promise<boolean> {
 
 // ---------- Backup reminder ----------
 export const REMINDER_DAYS = 30;
+/** How often to remind, in days. 0 = never. */
+export const REMINDER_CHOICES = [0, 7, 14, 30, 90];
 export const FIRST_REMINDER_DAYS = 7;
 const DAY = 86_400_000;
 
 /**
- * Due when there is data worth saving and: no backup ever and the app has been used 7+ days,
- * or the last backup is 30+ days old. "Remind me later" snoozes for 7 days.
+ * The chosen reminder interval. Stored as 'backupReminderDays'; before that setting existed there
+ * was only an on/off switch ('backupReminder'), which meant monthly.
  */
-export function backupReminderDue(o: { now: number; hasData: boolean; enabled: boolean; firstUseAt: number | null; lastBackupAt: number | null; snoozedUntil: number | null }): boolean {
-  if (!o.enabled || !o.hasData) return false;
+export async function reminderDays(db: { getSetting<T>(key: string, fallback: T): Promise<T> }): Promise<number> {
+  const days = await db.getSetting<number | null>('backupReminderDays', null);
+  if (typeof days === 'number' && days >= 0) return days;
+  return (await db.getSetting<boolean>('backupReminder', true)) ? REMINDER_DAYS : 0;
+}
+
+/**
+ * Due when there is data worth saving and: no backup ever and the app has been used 7+ days
+ * (sooner if the interval is shorter), or the last backup is older than the interval.
+ * "Remind me later" snoozes for 7 days. intervalDays 0 = reminders off.
+ */
+export function backupReminderDue(o: { now: number; hasData: boolean; intervalDays: number; firstUseAt: number | null; lastBackupAt: number | null; snoozedUntil: number | null }): boolean {
+  if (o.intervalDays <= 0 || !o.hasData) return false;
   if (o.snoozedUntil && o.now < o.snoozedUntil) return false;
-  if (o.lastBackupAt) return o.now - o.lastBackupAt >= REMINDER_DAYS * DAY;
-  return o.firstUseAt !== null && o.now - o.firstUseAt >= FIRST_REMINDER_DAYS * DAY;
+  if (o.lastBackupAt) return o.now - o.lastBackupAt >= o.intervalDays * DAY;
+  return o.firstUseAt !== null && o.now - o.firstUseAt >= Math.min(FIRST_REMINDER_DAYS, o.intervalDays) * DAY;
 }
 export const SNOOZE_MS = 7 * DAY;
