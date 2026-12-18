@@ -25,6 +25,8 @@ export interface Part {
   key: string;
   label: string;
   value: number;
+  /** A color the user picked for this part (#rrggbb); none = colored by position. */
+  color?: string;
   /** For the folded "smaller categories" part: what it is made of, biggest first. */
   members?: Part[];
 }

@@ -17,6 +17,7 @@ import { newId, todayLocal } from '../../lib/id';
 import { budgetMonthOf, budgetMonthRange, budgetMonthStart } from '../../lib/period';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
+import { categoryColors, withIcons } from './categoryLook';
 import './statements.css';
 import { budgetBars, monthColumns } from '../../lib/charts';
 import { averagesBefore, modeSwitch, monthDonut, vsAverageCard, yearView } from './budgetCharts';
@@ -46,7 +47,8 @@ export const budgetModule: FeatureModule = {
       const cur = state.currency;
       const cx: AppContext = { ...ctx, money: (c, currency) => ctx.money(c, currency ?? cur) };
       const repeated = repeatedImports(batches, accounts);
-      const cats = cur === base ? categories : categories.map((c) => ({ ...c, monthlyBudget: 0 }));
+      // The budget screens show each category with its icon; the editor keeps the plain names.
+      const cats = withIcons(cur === base ? categories : categories.map((c) => ({ ...c, monthlyBudget: 0 })));
       root.replaceChildren(state.editing
         ? editBudgets(cx, repo, categories, allTx.filter((t) => (curOf.get(t.accountId) ?? base) === base), () => { state.editing = false; void draw(); })
         : view(cx, repo, state, transactions, cats, draw, { currencies, base }, {
@@ -178,7 +180,8 @@ function view(
 
   wrap.append(overview(ctx, s));
   const cmp = averagesBefore(state.month, transactions, categories);
-  wrap.append(...spendingCharts(ctx, s, cmp, state.month));
+  const colors = categoryColors(categories);
+  wrap.append(...spendingCharts(ctx, s, cmp, state.month, colors));
 
   if (s.over.length) {
     const c = h('div', { class: 'st-card' }, h('h3', { class: 'st-bad' }, t('Over budget')));
@@ -203,7 +206,7 @@ function view(
   const monthTx = transactions.filter((t) => budgetMonthOf(t.date) === state.month);
   for (const l of s.lines) {
     if (l.spent === 0 && l.budget === 0 && l.transactionCount === 0) continue;
-    all.append(categoryRow(ctx, l, () => { state.open = state.open === l.categoryId ? null : l.categoryId; void redraw(); }));
+    all.append(categoryRow(ctx, l, colors.get(l.categoryId), () => { state.open = state.open === l.categoryId ? null : l.categoryId; void redraw(); }));
     if (state.open === l.categoryId) {
       all.append(txList(ctx, repo, monthTx.filter((t) => (t.categoryId ?? '__none__') === l.categoryId), transactions, categories, redraw));
     }
@@ -239,9 +242,9 @@ function overview(ctx: AppContext, s: MonthSummary): HTMLElement {
 }
 
 /** Spending by category (donut), this month vs. the usual month, and budget vs. actual for every budgeted category. */
-function spendingCharts(ctx: AppContext, s: MonthSummary, cmp: ReturnType<typeof averagesBefore>, month: string): HTMLElement[] {
+function spendingCharts(ctx: AppContext, s: MonthSummary, cmp: ReturnType<typeof averagesBefore>, month: string, colors: Map<string, string>): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const donut = monthDonut(ctx, s, new Map(cmp.rows.map((r) => [r.categoryId, r.average])));
+  const donut = monthDonut(ctx, s, new Map(cmp.rows.map((r) => [r.categoryId, r.average])), colors);
   if (donut) out.push(donut);
   const vs = vsAverageCard(ctx, month, cmp);
   if (vs) out.push(vs);
@@ -266,8 +269,10 @@ function trendChart(ctx: AppContext, month: string, transactions: Transaction[],
     monthColumns(cols, (v) => ctx.money(v), { fixed: t('Fixed costs'), variable: t('Variable'), income: t('Money in'), spent: t('Spent') }));
 }
 
-function categoryRow(ctx: AppContext, l: CategoryLine, onClick: () => void): HTMLElement {
+function categoryRow(ctx: AppContext, l: CategoryLine, color: string | undefined, onClick: () => void): HTMLElement {
   const fill = h('i', {});
+  // The category's own color, unless the bar is showing over or near the limit.
+  if (color && (l.status === 'ok' || l.status === 'no-budget')) fill.style.background = color;
   const pct = l.budget > 0 ? Math.min(100, (l.spent / l.budget) * 100) : 0;
   fill.style.width = `${pct}%`; // CSSOM, allowed under strict CSP
   const right = l.budget > 0
@@ -332,6 +337,8 @@ function editBudgets(ctx: AppContext, repo: StatementsRepo, categories: Category
   });
   const cancel = h('button', { type: 'button' }, t('Cancel'));
   cancel.addEventListener('click', done);
-  wrap.append(list, h('div', { class: 'st-row' }, add, suggest), h('div', { class: 'st-row' }, cancel, save));
+  const look = h('button', { type: 'button' }, t('Icons, colors & hidden categories'));
+  look.addEventListener('click', () => ctx.go('categories'));
+  wrap.append(list, h('div', { class: 'st-row' }, add, suggest), h('div', { class: 'st-row st-wrap-row' }, look), h('div', { class: 'st-row' }, cancel, save));
   return wrap;
 }

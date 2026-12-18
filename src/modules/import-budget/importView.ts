@@ -2,6 +2,7 @@
  * "Import statement" screen: pick PDF(s) -> review (account found or added from the statement) -> save.
  * All on the device.
  */
+import { categoryLabel } from './categoryLook';
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Account, Category, DocumentType } from '../../lib/types';
 import { detectDocumentType, documentScores } from './documentType';
@@ -480,7 +481,7 @@ export function categorySelect(categories: Category[], value?: string): HTMLSele
   const sel = h('select', { 'aria-label': t('Category') });
   for (const [label, kind] of groups) {
     const g = h('optgroup', { label });
-    for (const c of categories.filter((c) => c.kind === kind)) g.append(h('option', { value: c.id, selected: c.id === value }, c.name));
+    for (const c of categories.filter((c) => c.kind === kind)) g.append(h('option', { value: c.id, selected: c.id === value }, categoryLabel(c)));
     if (g.childElementCount) sel.append(g);
   }
   return sel;

@@ -3,6 +3,7 @@
  * the Year view (totals and monthly averages over the last 12 months or one calendar year).
  * Everything is worked out on the device from transactions already saved; nothing is sent anywhere.
  */
+import { categoryColors } from './categoryLook';
 import type { AppContext } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
 import { h } from '../../lib/dom';
@@ -41,8 +42,8 @@ export function modeSwitch(mode: 'month' | 'year', onChange: (m: 'month' | 'year
 // ---------- Month view ----------
 
 /** Donut of the month's spending by category. Picking a slice also shows that category's usual month. */
-export function monthDonut(ctx: AppContext, s: MonthSummary, averages: Map<string, number>): HTMLElement | null {
-  const parts = topParts(s.lines.map((l) => ({ key: l.categoryId, label: l.name, value: l.spent })), SLICES, smallerLabel());
+export function monthDonut(ctx: AppContext, s: MonthSummary, averages: Map<string, number>, colors = new Map<string, string>()): HTMLElement | null {
+  const parts = topParts(s.lines.map((l) => ({ key: l.categoryId, label: l.name, value: l.spent, color: colors.get(l.categoryId) })), SLICES, smallerLabel());
   if (!parts.length) return null;
   const detail = (p: Part) => {
     const avg = p.members ? p.members.reduce((a, m) => a + (averages.get(m.key) ?? 0), 0) : averages.get(p.key);
@@ -128,7 +129,7 @@ export function yearView(ctx: AppContext, state: YearState, endMonth: string, tr
     out.push(h('div', { class: 'st-card' }, h('p', {}, t('No transactions in this period yet.'))));
     return out;
   }
-  out.push(yearTotals(ctx, p), yearDonut(ctx, p));
+  out.push(yearTotals(ctx, p), yearDonut(ctx, p, categoryColors(categories)));
   // 12 columns on a phone leave room for one letter per month; the picked month is named underneath.
   const cols = p.monthly.map((s) => ({ label: monthName(s.month, 'narrow'), fixed: s.fixedSpent, variable: s.variableSpent, income: s.income }));
   const last = Math.max(0, p.months.lastIndexOf(p.monthsWithData[p.monthsWithData.length - 1]!));
@@ -159,10 +160,10 @@ function yearTotals(ctx: AppContext, p: PeriodSummary): HTMLElement {
   return card;
 }
 
-function yearDonut(ctx: AppContext, p: PeriodSummary): HTMLElement {
+function yearDonut(ctx: AppContext, p: PeriodSummary, colors: Map<string, string>): HTMLElement {
   const avg = new Map(p.categories.map((c) => [c.categoryId, c.average]));
   const n = p.monthsWithData.length;
-  const parts = topParts(p.categories.map((c) => ({ key: c.categoryId, label: c.name, value: c.total })), SLICES, smallerLabel());
+  const parts = topParts(p.categories.map((c) => ({ key: c.categoryId, label: c.name, value: c.total, color: colors.get(c.categoryId) })), SLICES, smallerLabel());
   return h('div', { class: 'st-card' }, h('h3', {}, t('Where your money went')),
     donutChart({
       parts, format: (v) => ctx.money(v), centerLabel: t('Spent'), includesLabel: t('Includes'),
