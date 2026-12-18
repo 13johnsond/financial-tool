@@ -9,12 +9,13 @@
  *    spending. Found per import so they can be switched back with one tap.
  */
 import type { Account, Category, Cents, ID, ImportBatch, Transaction } from '../../lib/types';
+import { budgetMonthOf } from '../../lib/period';
 
 export function startMonth(transactions: Pick<Transaction, 'date'>[], today: string): string {
-  const now = today.slice(0, 7);
+  const now = budgetMonthOf(today);
   let latest = '';
   for (const t of transactions) {
-    const m = t.date.slice(0, 7);
+    const m = budgetMonthOf(t.date);
     if (m === now) return now;
     if (m < now && m > latest) latest = m;
   }
@@ -28,7 +29,7 @@ export function spendingByCurrency(
   const kind = new Map(categories.map((c) => [c.id, c.kind]));
   const out = new Map<string, Cents>();
   for (const t of transactions) {
-    if (!t.date.startsWith(month)) continue;
+    if (budgetMonthOf(t.date) !== month) continue;
     const k = t.categoryId ? kind.get(t.categoryId) : 'variable';
     if (k === 'income' || k === 'transfer') continue;
     const c = currencyOf(t.accountId);

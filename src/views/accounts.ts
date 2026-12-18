@@ -1,6 +1,7 @@
 import type { AppContext, FeatureModule } from '../lib/module';
 import type { Account, AccountType } from '../lib/types';
 import { fill, h, field, moneyInput, select, sheet } from '../lib/dom';
+import { secret } from '../lib/privacy';
 import { centsToInput, isLiability, parseMoney, parsePercent } from '../lib/money';
 import { newId, nowISO, todayLocal } from '../lib/id';
 import { CURRENCIES } from '../lib/currencies';
@@ -207,7 +208,7 @@ export const accountsView: FeatureModule = {
               return h('li', {},
                 h('button', { class: 'row', onclick: () => accountForm(ctx, a, draw, settings.baseCurrency) },
                   h('span', { class: 'row-main' }, h('strong', {}, a.name), h('small', { class: 'muted' }, meta)),
-                  h('span', { class: `amount ${debt && a.balance > 0 ? 'neg' : ''}` }, (debt && a.balance > 0 ? '−' : '') + ctx.money(Math.abs(a.balance), a.currency))));
+                  secret((debt && a.balance > 0 ? '−' : '') + ctx.money(Math.abs(a.balance), a.currency), `amount ${debt && a.balance > 0 ? 'neg' : ''}`)));
             })));
         }),
       );

@@ -149,6 +149,7 @@ function topics(): Topic[] {
         t('Enter a monthly amount for each category. Fixed costs (rent, phone, insurance) stay the same each month; variable costs (groceries, eating out) change.'),
         t('Come back any time: “Over budget” and “Room to spend” show how this month is going. Use ‹ and › to see other months.'),
       ],
+      note: t('Paid on a set day? In Settings, “Budget month starts on” lets each budget month run from one payday to the next. To change what Home shows, tap “Customize Home” at the bottom of Home.'),
       link: { label: t('Open Budget'), view: 'budget' },
     },
     {
@@ -196,6 +197,7 @@ function topics(): Topic[] {
         t('Go to More > Settings & backup.'),
         t('Type a passphrase (recommended) and tap “Save backup file”. Keep the file somewhere safe, such as iCloud Drive or a computer.'),
         t('On the new phone or computer, install the app, then tap “Restore from file” and pick the backup.'),
+        t('Under “Remind me to save a backup”, choose how often the Overview screen reminds you.'),
       ],
       note: t('Deleting the app from your Home Screen also deletes its data. Save a backup first.'),
       link: { label: t('Open Settings'), view: 'settings' },
@@ -209,6 +211,7 @@ function topics(): Topic[] {
         t('PDF statements are read on this device and never uploaded.'),
         t('From statements, the app keeps only the transactions, totals and dates, and the last 4 digits of account and card numbers. Names, addresses, ID numbers and the statement files themselves are not kept.'),
         t('The only thing the app can download is public currency exchange rates, and only if you turn that on in Settings. Those requests contain no personal information.'),
+        t('Checking the app in public? Tap the eye on the Overview screen, or turn on “Hide balances until tapped” in Settings, and amounts show as •••• until you tap them.'),
       ],
       note: t('Not even the people who made the app can see your data.'),
     },

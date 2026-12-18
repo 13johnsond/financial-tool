@@ -1,0 +1,22 @@
+/* Home screen cards (budget left, card payments, this week) and the Customize Home sheet. */
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.row-between h2 { margin: 0; }
+.link { appearance: none; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 8px 0 8px 8px; cursor: pointer; }
+.card .big { display: block; margin: 6px 0; }
+.home-bar { height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; margin: 4px 0 8px; }
+.home-bar i { display: block; height: 100%; background: var(--pos); border-radius: inherit; }
+.home-bar.near i { background: var(--warn); }
+.home-bar.over i { background: var(--neg); }
+.home-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.home-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.home-list li + li { border-top: 1px solid var(--line); }
+.home-list li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-list .right { text-align: right; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.home-customize { justify-content: center; margin: 4px 0 18px; }
+.btn.small { font-size: 14px; padding: 8px 14px; }
+.home-edit { margin: 8px 0 12px; }
+.home-edit-row { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
+.home-edit-name { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.home-edit-name input { width: 20px; height: 20px; accent-color: var(--accent); }
+.home-edit .icon-btn:disabled { opacity: .3; }
+.home-list .strong { font-weight: 700; }

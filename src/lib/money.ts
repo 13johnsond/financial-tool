@@ -1,4 +1,5 @@
 import { locale } from './i18n';
+import { formatVersion, formatWithStyle, numberStyle, showCents } from './format';
 import type { Account, AccountType, Cents, IncomeFrequency, IncomeSource } from './types';
 
 /**
@@ -48,17 +49,27 @@ export function centsToInput(c: Cents | undefined): string {
 }
 
 const fmtCache = new Map<string, Intl.NumberFormat>();
+let fmtVersion = -1;
+/** Cents as money in the user's chosen number format (Settings > Numbers and dates). */
 export function formatMoney(c: Cents, currency = 'USD'): string {
-  let f = fmtCache.get(currency);
+  if (fmtVersion !== formatVersion()) { fmtCache.clear(); fmtVersion = formatVersion(); }
+  const cents = showCents();
+  const fixed = numberStyle() !== 'auto'; // a chosen style groups every number, so 1234 shows as 1,234 / 1.234
+  const key = `${currency}|${cents}|${fixed}`;
+  let f = fmtCache.get(key);
   if (!f) {
+    const opts: Intl.NumberFormatOptions = {
+      ...(cents ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+      ...(fixed ? { useGrouping: 'always' as unknown as boolean } : {}), // 'always' is ES2023; older lib types only know booleans
+    };
     try {
-      f = new Intl.NumberFormat(locale(), { style: 'currency', currency });
+      f = new Intl.NumberFormat(locale(), { style: 'currency', currency, ...opts });
     } catch {
-      f = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'USD' });
+      f = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'USD', ...opts });
     }
-    fmtCache.set(currency, f);
+    fmtCache.set(key, f);
   }
-  return f.format(c / 100);
+  return formatWithStyle(f, c / 100);
 }
 
 export function parsePercent(input: string): number | null {

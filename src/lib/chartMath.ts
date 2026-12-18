@@ -1,5 +1,6 @@
 /** Pure number helpers for the charts (no DOM, no CSS), so they can be tested in Node. */
 import { locale } from './i18n';
+import { formatWithStyle } from './format';
 
 /** Round axis ticks that cover [min, max], always including 0 when the range crosses it. */
 export function niceTicks(min: number, max: number, count = 4): number[] {
@@ -55,7 +56,7 @@ export function nearestIndex(x: number, width: number, n: number): number {
 export function compactMoney(cents: number, currency: string): string {
   const v = cents / 100;
   try {
-    return new Intl.NumberFormat(locale(), { style: 'currency', currency, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 1000 ? 0 : 1 }).format(v);
+    return formatWithStyle(new Intl.NumberFormat(locale(), { style: 'currency', currency, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 1000 ? 0 : 1 }), v);
   } catch {
     return `${Math.round(v)} ${currency}`;
   }

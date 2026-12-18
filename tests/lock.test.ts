@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backupReminderDue, checkPin, isValidPin, lockoutMs, loadLock, makeLockConfig, saveLock, shouldRelock, LOCK_KEY } from '../src/lib/lock.ts';
+import { backupReminderDue, reminderDays, checkPin, isValidPin, lockoutMs, loadLock, makeLockConfig, saveLock, shouldRelock, LOCK_KEY } from '../src/lib/lock.ts';
 
 const DAY = 86_400_000;
 
@@ -52,13 +52,30 @@ test('auto-lock timing', async () => {
 
 test('backup reminder', () => {
   const now = 100 * DAY;
-  const base = { now, hasData: true, enabled: true, firstUseAt: now - 8 * DAY, lastBackupAt: null, snoozedUntil: null };
+  const base = { now, hasData: true, intervalDays: 30, firstUseAt: now - 8 * DAY, lastBackupAt: null, snoozedUntil: null };
   assert.equal(backupReminderDue(base), true, 'never backed up, used 8 days');
   assert.equal(backupReminderDue({ ...base, firstUseAt: now - 6 * DAY }), false, 'too new');
   assert.equal(backupReminderDue({ ...base, hasData: false }), false);
-  assert.equal(backupReminderDue({ ...base, enabled: false }), false);
+  assert.equal(backupReminderDue({ ...base, intervalDays: 0 }), false, 'reminders off');
   assert.equal(backupReminderDue({ ...base, lastBackupAt: now - 29 * DAY }), false);
   assert.equal(backupReminderDue({ ...base, lastBackupAt: now - 30 * DAY }), true);
   assert.equal(backupReminderDue({ ...base, snoozedUntil: now + 1 }), false);
   assert.equal(backupReminderDue({ ...base, snoozedUntil: now - 1 }), true);
+});
+
+test('backup reminder frequency', async () => {
+  const now = 100 * DAY;
+  const base = { now, hasData: true, intervalDays: 7, firstUseAt: now - 50 * DAY, lastBackupAt: now - 6 * DAY, snoozedUntil: null };
+  assert.equal(backupReminderDue(base), false, 'weekly, 6 days ago');
+  assert.equal(backupReminderDue({ ...base, lastBackupAt: now - 7 * DAY }), true, 'weekly, 7 days ago');
+  assert.equal(backupReminderDue({ ...base, intervalDays: 90, lastBackupAt: now - 60 * DAY }), false, 'every 3 months, 60 days ago');
+  assert.equal(backupReminderDue({ ...base, intervalDays: 90, lastBackupAt: now - 90 * DAY }), true);
+  // Never backed up: first nudge after 7 days of use, whatever the interval.
+  assert.equal(backupReminderDue({ ...base, intervalDays: 90, lastBackupAt: null, firstUseAt: now - 7 * DAY }), true);
+
+  const db = (vals: Record<string, unknown>) => ({ getSetting: async <T,>(k: string, f: T) => (k in vals ? vals[k] as T : f) });
+  assert.equal(await reminderDays(db({})), 30, 'default monthly');
+  assert.equal(await reminderDays(db({ backupReminder: false })), 0, 'old switch off = never');
+  assert.equal(await reminderDays(db({ backupReminder: false, backupReminderDays: 14 })), 14, 'new setting wins');
+  assert.equal(await reminderDays(db({ backupReminderDays: 0 })), 0);
 });

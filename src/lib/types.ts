@@ -185,4 +185,8 @@ export interface Settings {
   baseCurrency: CurrencyCode;
   /** User must opt in before the app fetches public exchange rates (the only network call). */
   allowRateDownloads: boolean;
+  /** Day of the month (1-28) budget months start on, e.g. payday. Missing = 1 (calendar months). */
+  budgetMonthStartDay?: number;
+  /** First day of the week: 0 Sunday, 1 Monday, 6 Saturday. Missing = from the phone's region. */
+  weekStart?: 0 | 1 | 6;
 }

@@ -8,6 +8,7 @@ import type { AppContext } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
 import { h } from '../../lib/dom';
 import { todayLocal } from '../../lib/id';
+import { budgetMonthOf } from '../../lib/period';
 import { locale, t, tn } from '../../lib/i18n';
 import { donutChart, monthColumns, topParts, type Part } from '../../lib/charts';
 import { percentLabel } from '../../lib/chartMath';
@@ -66,7 +67,7 @@ export function vsAverageCard(ctx: AppContext, month: string, cmp: ReturnType<ty
   if (!cmp.basis || !cmp.rows.length) return null;
   const card = h('div', { class: 'st-card' }, h('h3', {}, t('This month vs. your average')),
     h('p', { class: 'st-muted bc-note' }, tn(cmp.basis, 'Average of the {n} month with transactions in the year before {month}.', 'Average of the {n} months with transactions in the year before {month}.', { month: monthName(month) })));
-  if (month === todayLocal().slice(0, 7)) card.append(h('p', { class: 'st-muted bc-note' }, t('This month is not over yet, so these numbers will still go up.')));
+  if (month === budgetMonthOf(todayLocal())) card.append(h('p', { class: 'st-muted bc-note' }, t('This month is not over yet, so these numbers will still go up.')));
   const totalDiff = cmp.total.thisMonth - cmp.total.average;
   card.append(h('div', { class: 'bc-total' },
     h('span', {}, t('Spent {amount}', { amount: ctx.money(cmp.total.thisMonth) })),

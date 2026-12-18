@@ -1,11 +1,12 @@
 /** Filtering for the Transactions screen, and the data check (counts only). Pure. */
 import type { Account, Category, ImportBatch, Transaction } from '../../lib/types';
 import { fold } from './parseStatement';
+import { budgetMonthOf } from '../../lib/period';
 
 export interface TxFilter {
   text?: string;
   accountId?: string;
-  /** 'YYYY-MM' or 'YYYY' */
+  /** 'YYYY-MM' (a budget month, see lib/period.ts) or 'YYYY' (calendar year) */
   period?: string;
   /** A category id, or NO_CATEGORY. */
   categoryId?: string;
@@ -19,7 +20,7 @@ export function filterTransactions(txs: Transaction[], f: TxFilter, categories: 
   const q = f.text ? fold(f.text.trim()) : '';
   return txs.filter((x) =>
     (!f.accountId || x.accountId === f.accountId)
-    && (!f.period || x.date.startsWith(f.period))
+    && (!f.period || (f.period.length === 7 ? budgetMonthOf(x.date) === f.period : x.date.startsWith(f.period)))
     && (!f.batchId || x.importBatchId === f.batchId)
     && (!f.direction || (f.direction === 'out' ? x.amount < 0 : x.amount > 0))
     && (!f.categoryId || (f.categoryId === NO_CATEGORY ? !x.categoryId || !known.has(x.categoryId) : x.categoryId === f.categoryId))
@@ -29,7 +30,7 @@ export function filterTransactions(txs: Transaction[], f: TxFilter, categories: 
 
 /** Months with transactions, newest first ('YYYY-MM'). */
 export function monthsWithTransactions(txs: Pick<Transaction, 'date'>[]): string[] {
-  return [...new Set(txs.map((x) => x.date.slice(0, 7)))].sort().reverse();
+  return [...new Set(txs.map((x) => budgetMonthOf(x.date)))].sort().reverse();
 }
 
 /**

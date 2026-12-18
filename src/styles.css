@@ -183,3 +183,9 @@ main, .sheet { zoom: var(--ui-zoom, 1); }
 /* A row of three or more buttons (Budget: Edit / Import / All transactions) wraps instead of running off narrow or zoomed screens. */
 .st-wrap .st-row:has(> button + button + button) { flex-wrap: wrap; justify-content: flex-start; }
 .st-wrap .st-row:has(> button + button + button) > button { flex: 1 1 auto; }
+
+/* Hide balances: masked amounts until tapped */
+.masked { cursor: pointer; letter-spacing: 0.08em; color: var(--muted); border-radius: 6px; }
+.masked.revealed { color: inherit; letter-spacing: normal; }
+.masked:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eye-btn[aria-pressed="true"] { color: var(--accent); }
