@@ -49,3 +49,18 @@
 .st-kv.st-sub{padding-left:12px;font-size:.92em;color:var(--muted)}
 .st-notice{border:1px solid var(--warn)}
 .st-filters{display:grid;gap:8px}.st-filters input,.st-filters select{width:100%}
+.st-wrap .st-edit{min-height:36px;padding:0 10px;justify-self:end;color:var(--muted);background:none}
+.st-wrap .st-split{text-align:left;font-weight:500;min-width:0;overflow-wrap:anywhere}
+.st-tags{color:var(--accent);font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
+.st-note{font-style:italic}
+.tx-part{display:grid;grid-template-columns:1fr 7.5em auto;gap:6px;align-items:center}
+.tx-part>*{min-width:0}
+.tx-parts{display:flex;flex-direction:column;gap:6px}
+.tx-row-actions{display:flex;flex-wrap:wrap;gap:6px}
+.tx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-6px}
+.tx-chip{appearance:none;border:1px solid var(--line);background:var(--surface2);color:var(--accent);border-radius:999px;padding:4px 10px;font:inherit;font-size:.9em;min-height:32px;cursor:pointer}
+.st-more-filters summary{cursor:pointer;color:var(--muted);padding:6px 0}
+.st-more-filters[open] summary{margin-bottom:8px}
+.st-filter-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st-filter-grid>label{display:flex;flex-direction:column;gap:4px;font-size:.9em;color:var(--muted);min-width:0}
+.st-filter-grid input,.st-filter-grid select{width:100%}

@@ -7,29 +7,53 @@ import { t } from '../../lib/i18n';
 import { normalizeMerchant, recategorize, suggestRuleText } from './categorize';
 import { categorySelect } from './importView';
 import type { StatementsRepo } from './repo';
+import { isSplit, type SpendingTx } from '../../lib/txExtras';
+import { openTxEditor } from './txEditor';
 
 export function txList(
   ctx: AppContext, repo: StatementsRepo, shown: Transaction[], all: Transaction[], categories: Category[], redraw: () => Promise<void>,
-  opts: { empty?: string; fullDate?: boolean; currencyOf?: (accountId: string) => string | undefined; detail?: (tx: Transaction) => string } = {},
+  opts: {
+    empty?: string; fullDate?: boolean; currencyOf?: (accountId: string) => string | undefined; detail?: (tx: Transaction) => string;
+    /** Show in the given order (the Transactions screen sorts itself). */
+    keepOrder?: boolean;
+  } = {},
 ): HTMLElement {
   const box = h('div', {});
   const active = categories.filter((c) => !c.archived);
-  for (const tx of [...shown].sort((a, b) => b.date.localeCompare(a.date))) {
+  // "Move similar ones" never touches split transactions: their parts were shared out by hand.
+  const movable = all.filter((o) => !isSplit(o));
+  const order = opts.keepOrder ? shown : [...shown].sort((a, b) => b.date.localeCompare(a.date));
+  for (const tx of order as SpendingTx[]) {
+    const cur = opts.currencyOf?.(tx.accountId);
+    const original = all.find((o) => o.id === tx.id) ?? tx;
+    const edit = () => openTxEditor(ctx, repo, original, categories, all, redraw, { currency: cur, accountName: opts.detail?.(tx) });
+    const split = isSplit(original);
     const sel = categorySelect(active, tx.categoryId);
+    const picker = split
+      ? h('button', { type: 'button', class: 'st-split', onclick: edit }, tx.part
+        ? t('✂️ Part {n} of {count}, of {amount}', { n: tx.part.index + 1, count: tx.part.count, amount: ctx.money(tx.part.total, cur) })
+        : t('✂️ Split across {n} categories', { n: original.splits!.length }))
+      : sel;
     const extra = opts.detail?.(tx);
+    const tags = original.tags?.length ? original.tags.map((x) => `#${x}`).join(' ') : '';
+    const note = tx.notes ? `📝 ${tx.notes.length > 80 ? `${tx.notes.slice(0, 80)}…` : tx.notes}` : '';
     const row = h('div', { class: 'st-tx' },
       h('span', { class: 'st-muted' }, opts.fullDate ? tx.date : tx.date.slice(5)),
-      h('div', { class: 'desc' }, tx.description, extra ? h('div', { class: 'st-muted' }, extra) : null),
-      h('span', { class: `st-amt ${tx.amount > 0 ? 'st-in' : ''}` }, ctx.money(tx.amount, opts.currencyOf?.(tx.accountId))),
-      h('span', {}), sel, h('span', {}));
+      h('div', { class: 'desc' }, tx.description,
+        extra ? h('div', { class: 'st-muted' }, extra) : null,
+        note ? h('div', { class: 'st-muted st-note' }, note) : null,
+        tags ? h('div', { class: 'st-tags' }, tags) : null),
+      h('span', { class: `st-amt ${tx.amount > 0 ? 'st-in' : ''}` }, ctx.money(tx.amount, cur)),
+      h('span', {}), picker,
+      h('button', { type: 'button', class: 'st-edit', onclick: edit, 'aria-label': t('Details, split, notes and tags for {description}', { description: tx.description }), title: t('Details') }, '✎'));
     const ask = h('div', {});
     sel.addEventListener('change', async () => {
       const newCat = sel.value;
       const matchText = suggestRuleText(tx.description);
-      const similar = all.filter((o) => o.id !== tx.id && matchText && normalizeMerchant(o.description).includes(matchText));
+      const similar = movable.filter((o) => o.id !== tx.id && matchText && normalizeMerchant(o.description).includes(matchText));
       const [rules, manual] = await Promise.all([repo.rules(), repo.manualIds()]);
       const apply = async (toSimilar: boolean) => {
-        const res = recategorize(all, tx.id, newCat, { applyToSimilar: toSimilar, remember: toSimilar, matchText, existingRules: rules, manuallySet: manual, newId });
+        const res = recategorize(movable, tx.id, newCat, { applyToSimilar: toSimilar, remember: toSimilar, matchText, existingRules: rules, manuallySet: manual, newId });
         await repo.putTransactions(res.changed);
         if (res.rule) await repo.putRule(res.rule);
         manual.add(tx.id);

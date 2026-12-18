@@ -140,6 +140,8 @@ export function planMerge(local: Snapshot, remote: Snapshot): MergePlan {
       const at = rTime(rid, raw);
       let r = clean(store, raw);
       for (const [field, parent] of REFS[store] ?? []) if (r[field] !== undefined) r = { ...r, [field]: mapRef(parent, r[field]) };
+      // Split parts point at categories too.
+      if (store === 'transactions' && Array.isArray(r.splits)) r = { ...r, splits: (r.splits as Rec[]).map((s) => ({ ...s, categoryId: mapRef('categories', s.categoryId) })) };
 
       // A child whose parent is gone here (deleted, or never arrived) is not added.
       if ((store === 'transactions' || (store === 'importBatches' && r.accountId)) && !live.get('accounts')!.has(String(r.accountId))) continue;

@@ -5,6 +5,7 @@
 import type { Account, Category, Cents, ISODate, Transaction } from './types';
 import { estimateMinimum, ruleFor } from './minimumRule';
 import { addDays, weekStartOf } from './period';
+import { expandSplits } from './txExtras';
 
 export const HOME_CARDS = ['totals', 'budget', 'cardPayments', 'week', 'tips'] as const;
 export type HomeCardId = (typeof HOME_CARDS)[number];
@@ -78,7 +79,7 @@ export function weekSpending(
   const lastStart = addDays(start, -7);
   const kind = new Map(categories.map((c) => [c.id, c.kind]));
   let thisWeek = 0, lastWeek = 0;
-  for (const t of transactions) {
+  for (const t of expandSplits(transactions)) {
     if (accountIds && !accountIds.has(t.accountId)) continue;
     const k = t.categoryId ? kind.get(t.categoryId) ?? 'variable' : 'variable';
     if (k === 'income' || k === 'transfer') continue;

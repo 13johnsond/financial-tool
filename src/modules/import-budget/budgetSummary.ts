@@ -10,9 +10,11 @@
  *  - "Near limit" = 90% or more of a variable budget used by default; the user can change it in Settings.
  *  - Pace: compares spending so far with how far through the month we are, for the current month.
  *  - Months are budget months (lib/period.ts), which can start on any day set in Settings.
+ *  - A split transaction counts each part in its own category (lib/txExtras.ts).
  */
 import type { Category, Cents, ID, Transaction } from '../../lib/types';
 import { budgetMonthOf, monthElapsed } from '../../lib/period';
+import { expandSplits } from '../../lib/txExtras';
 
 export type BudgetStatus = 'over' | 'near' | 'ok' | 'no-budget';
 
@@ -75,7 +77,7 @@ export function summarizeMonth(args: {
   let income = 0;
   let uncategorizedCount = 0;
 
-  for (const t of args.transactions) {
+  for (const t of expandSplits(args.transactions)) {
     if (budgetMonthOf(t.date) !== month) continue;
     if (args.accountIds && !args.accountIds.has(t.accountId)) continue;
     const cat = t.categoryId ? byId.get(t.categoryId) : undefined;
@@ -150,7 +152,7 @@ export function suggestBudgets(transactions: Transaction[], categories: Category
   if (!months.length) return out;
   const kinds = new Map(categories.map((c) => [c.id, c.kind]));
   const monthSet = new Set(months);
-  for (const t of transactions) {
+  for (const t of expandSplits(transactions)) {
     if (!t.categoryId || !monthSet.has(budgetMonthOf(t.date))) continue;
     const k = kinds.get(t.categoryId);
     if (k !== 'fixed' && k !== 'variable') continue;

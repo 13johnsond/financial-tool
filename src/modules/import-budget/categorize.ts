@@ -344,7 +344,8 @@ function matches(normDesc: string, needle: string): boolean {
 
 export interface CategoryGuess {
   categoryId: ID;
-  basis: 'user-rule' | 'keyword' | 'sign' | 'default';
+  /** 'file' = a category name given in an imported CSV file. */
+  basis: 'user-rule' | 'keyword' | 'sign' | 'default' | 'file';
   ruleId?: ID;
 }
 

@@ -10,6 +10,7 @@
  */
 import type { Account, Category, Cents, ID, ImportBatch, Transaction } from '../../lib/types';
 import { budgetMonthOf } from '../../lib/period';
+import { expandSplits } from '../../lib/txExtras';
 
 export function startMonth(transactions: Pick<Transaction, 'date'>[], today: string): string {
   const now = budgetMonthOf(today);
@@ -28,7 +29,7 @@ export function spendingByCurrency(
 ): Map<string, Cents> {
   const kind = new Map(categories.map((c) => [c.id, c.kind]));
   const out = new Map<string, Cents>();
-  for (const t of transactions) {
+  for (const t of expandSplits(transactions)) {
     if (budgetMonthOf(t.date) !== month) continue;
     const k = t.categoryId ? kind.get(t.categoryId) : 'variable';
     if (k === 'income' || k === 'transfer') continue;

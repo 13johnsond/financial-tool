@@ -108,12 +108,30 @@ export interface Transaction {
   description: string;
   /** Negative = money out of the account, positive = money in. Cents. */
   amount: Cents;
+  /** For a split transaction: the category of its biggest part (screens that ignore splits still see a sensible one). */
   categoryId?: ID;
+  /** 'pdf' = imported from a statement file (PDF, photo or CSV); 'manual' = typed in. */
   source: 'pdf' | 'manual';
   importBatchId?: ID;
+  /** The user's own note. */
   notes?: string;
+  /** The user's tags, lowercase, without '#'. */
+  tags?: string[];
+  /**
+   * One transaction split across categories (a Costco trip that is part groceries, part household).
+   * The parts add up to `amount` exactly and carry its sign. Budgets count each part in its own
+   * category: use expandSplits() in lib/txExtras.ts before adding up by category.
+   */
+  splits?: TxSplit[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TxSplit {
+  categoryId: ID;
+  /** Cents, same sign as the transaction. */
+  amount: Cents;
+  note?: string;
 }
 
 export type CategoryKind = 'fixed' | 'variable' | 'income' | 'transfer';

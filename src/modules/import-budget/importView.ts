@@ -30,6 +30,7 @@ import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
 import { suggestRuleText } from './categorize';
 import { CURRENCIES } from '../../lib/currencies';
+import { isCsvFile, parseCsvStatement } from './csv';
 import './statements.css';
 
 export const importModule: FeatureModule = {
@@ -64,7 +65,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('option', { value: 'us' }, t('United States (11/25/2026, 1,234.56)')),
     h('option', { value: 'es' }, 'España (25/11/2026, 1.234,56 €)'),
     h('option', { value: 'mx' }, 'México (25/11/2026, $1,234.56)'));
-  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, 'aria-label': t('Statement PDF') });
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*,.csv,text/csv,.tsv,.txt', multiple: true, 'aria-label': t('Statement PDF or CSV file') });
   const status = h('p', { class: 'st-muted', role: 'status' });
   const region = () => formatSel.value === 'auto' ? undefined : (formatSel.value as StatementRegion);
   let busy = false;
@@ -86,7 +87,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   };
   file.addEventListener('change', () => {
     const files = [...(file.files ?? [])];
-    const pdfs = files.filter((f) => !isImageFile(f)).map((f): StatementSource => ({ kind: 'pdf', file: f }));
+    const pdfs = files.filter((f) => !isImageFile(f)).map((f): StatementSource => (isCsvFile(f) ? { kind: 'csv', file: f } : { kind: 'pdf', file: f }));
     const pics = files.filter(isImageFile);
     void importSources(pics.length ? [...pdfs, { kind: 'photos', files: pics }] : pdfs);
   });
@@ -95,7 +96,9 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
     h('label', {}, `${t('Account')} `, select),
     h('p', { class: 'st-muted' }, t('New accounts are added for you. You can check them before saving.')),
     h('label', {}, `${t('Format')} `, formatSel), h('p', {}),
-    h('h3', {}, t('PDF statements')), file, h('p', {}), photos, status));
+    h('h3', {}, t('PDF statements and CSV files')), file,
+    h('p', { class: 'st-muted' }, t('No PDF? Most banks can download your transactions as a CSV file (sometimes called “Export” or “Download to Excel”). Spreadsheets saved as CSV work too.')),
+    h('p', {}), photos, status));
   wrap.append(await recentImports(ctx, repo, accounts, () => renderPicker(root, ctx, repo)));
   wrap.append(h('button', { type: 'button', onclick: () => ctx.go('statements') }, t('See all statements')));
 }
@@ -111,12 +114,14 @@ interface ReadStatement {
   /** What kind of document it is: found automatically, changed by the user on the review screen. */
   docType: DocumentType;
   autoType: DocumentType;
+  /** CSV files: the file's text, to read again as a bank or card file. */
+  csvText?: string;
 }
 
-type StatementSource = { kind: 'pdf'; file: File } | { kind: 'photos'; files: File[] };
+type StatementSource = { kind: 'pdf'; file: File } | { kind: 'csv'; file: File } | { kind: 'photos'; files: File[] };
 
 function sourceName(src: StatementSource): string {
-  if (src.kind === 'pdf') return src.file.name;
+  if (src.kind !== 'photos') return src.file.name;
   const date = todayLocal();
   return tn(src.files.length, 'Photo of statement ({date})', 'Photos of statement, {n} pages ({date})', { date });
 }
@@ -129,6 +134,18 @@ async function readStatement(src: StatementSource, status: HTMLElement, region?:
       ? t('Getting the scan reader ready… {percent}% (only slow the first time)', { percent: Math.round(fraction * 100) })
       : t('Reading page {page} of {pages} with the scan reader… {percent}%', { page, pages, percent: Math.round(fraction * 100) });
   };
+  if (src.kind === 'csv') {
+    try {
+      const csvText = await src.file.text();
+      const csv = parseCsvStatement(csvText, { region });
+      const docType: DocumentType = csv.parsed.kind === 'credit-card' ? 'credit-card' : 'bank';
+      return { lines: csv.lines, parsed: csv.parsed, name, region, ocrLines: [], docType, autoType: docType, csvText };
+    } catch (e) {
+      console.error(e);
+      status.textContent = t('Could not read {file}. Is it a CSV file?', { file: name });
+      return null;
+    }
+  }
   let password: string | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -175,16 +192,20 @@ async function renderDocument(root: HTMLElement, ctx: AppContext, repo: Statemen
       : await renderReview(root, ctx, repo, input, more);
     if (typeof r === 'boolean') return r;
     input.docType = r.switchTo;
-    if (r.switchTo === 'bank' || r.switchTo === 'credit-card') input.parsed = parseBankOrCard(input.lines, input.ocrLines, input.region, r.switchTo);
+    if (r.switchTo === 'bank' || r.switchTo === 'credit-card') {
+      input.parsed = input.csvText !== undefined ? parseCsvStatement(input.csvText, { region: input.region, kind: r.switchTo }).parsed
+        : parseBankOrCard(input.lines, input.ocrLines, input.region, r.switchTo);
+    }
   }
 }
 
 /** "This is: [Bank statement ▾]". Picking another kind re-reads the document that way. */
-export function docTypePicker(input: Pick<ReadStatement, 'docType' | 'autoType'>): (onPick: (t: DocumentType) => void) => HTMLElement {
+export function docTypePicker(input: Pick<ReadStatement, 'docType' | 'autoType' | 'csvText'>): (onPick: (t: DocumentType) => void) => HTMLElement {
   return (onPick) => {
     const labels: [DocumentType, string][] = [
       ['bank', t('Bank statement')], ['credit-card', t('Credit card statement')],
-      ['investment', t('Investment or retirement statement')], ['income', t('Pay stub or payslip')],
+      // CSV files are lists of transactions: bank or card only.
+      ...(input.csvText !== undefined ? [] : [['investment', t('Investment or retirement statement')], ['income', t('Pay stub or payslip')]] as [DocumentType, string][]),
     ];
     const sel = h('select', { 'aria-label': t('What kind of document is this?') }, ...labels.map(([v, l]) => h('option', { value: v, selected: v === input.docType }, l)));
     sel.addEventListener('change', () => onPick(sel.value as DocumentType));
