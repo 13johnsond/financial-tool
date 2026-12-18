@@ -136,3 +136,13 @@ test('monthGrid lays out weeks from the chosen first day', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
   assert.equal(shiftMonth('2027-01', -1), '2026-12');
 });
+
+test('findRecurring keeps a split charge whole and files it under its biggest part', () => {
+  const split = (date: string) => ({ ...tx(date, 'COMCAST CABLE', -12000), splits: [{ amount: -9000, categoryId: 'cat-utilities' }, { amount: -3000, categoryId: 'cat-transfer' }] });
+  const [f] = findRecurring([split('2026-10-05'), split('2026-11-05'), split('2026-12-05')] as Transaction[], accounts, cats);
+  assert.equal(f?.amount, 12000);
+  assert.equal(f?.categoryId, 'cat-utilities');
+  // Mostly a transfer: left out.
+  const xfer = (date: string) => ({ ...tx(date, 'VENMO JOHN', -5000), splits: [{ amount: -1000, categoryId: 'cat-utilities' }, { amount: -4000, categoryId: 'cat-transfer' }] });
+  assert.equal(findRecurring([xfer('2026-10-05'), xfer('2026-11-05'), xfer('2026-12-05')] as Transaction[], accounts, cats).length, 0);
+});

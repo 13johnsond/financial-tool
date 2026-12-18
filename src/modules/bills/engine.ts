@@ -175,7 +175,8 @@ export function findRecurring(transactions: Transaction[], accounts: Pick<Accoun
   for (const tx of transactions) {
     if (tx.date > newest) newest = tx.date;
     if (tx.amount >= 0) continue;
-    const k = tx.categoryId ? kind.get(tx.categoryId) : undefined;
+    const cat = mainCategory(tx);
+    const k = cat ? kind.get(cat) : undefined;
     if (k === 'income' || k === 'transfer') continue;
     const key = merchantKey(tx.description);
     const cur = currency.get(tx.accountId);
@@ -205,7 +206,7 @@ export function findRecurring(transactions: Transaction[], accounts: Pick<Accoun
     const amounts = list.map((x) => -x.amount);
     const typical = median(amounts);
     const spread = Math.max(...amounts.map((a) => Math.abs(a - typical))) / typical;
-    const cats = list.map((x) => x.categoryId).filter((c): c is string => !!c);
+    const cats = list.map(mainCategory).filter((c): c is string => !!c);
     const categoryId = cats.length ? mostCommon(cats) : undefined;
     const fixed = categoryId ? kind.get(categoryId) === 'fixed' : false;
     const everyday = categoryId ? EVERYDAY.has(categoryId) : false;
@@ -236,6 +237,17 @@ export function findRecurring(transactions: Transaction[], accounts: Pick<Accoun
   }
   // Biggest monthly cost first.
   return found.sort((a, b) => monthlyCost(b) - monthlyCost(a) || a.name.localeCompare(b.name));
+}
+
+/**
+ * The category a charge mostly belongs to. A split transaction (Costco: part groceries, part household)
+ * still recurs as one whole charge, so detection keeps the full amount and files it under its biggest part,
+ * instead of running it through expandSplits() like category totals do.
+ */
+function mainCategory(tx: Transaction): ID | undefined {
+  const parts = (tx as Transaction & { splits?: { amount: Cents; categoryId: ID }[] }).splits;
+  if (!parts || parts.length < 2) return tx.categoryId;
+  return parts.reduce((best, p) => (Math.abs(p.amount) > Math.abs(best.amount) ? p : best)).categoryId;
 }
 
 function mostCommon(xs: string[]): string {
