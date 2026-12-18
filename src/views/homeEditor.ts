@@ -7,7 +7,9 @@ import { HOME_LAYOUT_KEY, moveCard, normalizeLayout, setCardShown, type HomeCard
 export function homeCardName(id: HomeCardId): string {
   switch (id) {
     case 'totals': return t('Net worth and totals');
+    case 'netWorth': return t('Net worth over time');
     case 'budget': return t('Budget left this month');
+    case 'goals': return t('Savings goals');
     case 'cardPayments': return t('Upcoming card payments');
     case 'week': return t('Spending this week');
     case 'tips': return t('Tips');

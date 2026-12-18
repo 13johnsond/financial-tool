@@ -115,3 +115,53 @@
 .vs-avg .vs-sub { grid-column: 1 / -1; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .vs-avg .bva-track { grid-column: 1 / -1; }
 .vs-avg .bva-fill.up { background: var(--neg); box-shadow: 0 0 10px -2px var(--neg); }
+
+/* Sparkline */
+.spark { display: block; overflow: visible; flex: none; }
+.spark-line { fill: none; stroke: var(--c, var(--accent)); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.spark-line.animate { stroke-dasharray: 1; animation: draw-in .8s cubic-bezier(.3,.6,.2,1) .05s both; }
+.spark-area { fill: color-mix(in srgb, var(--c, var(--accent)) 14%, transparent); stroke: none; }
+.spark-dot { fill: var(--c, var(--accent)); stroke: var(--card-bg, var(--surface)); stroke-width: 1.5; }
+
+/* Paired columns (cash flow) */
+.chart { --in: var(--pos); --out: var(--s2); }
+.key-box.pair-in, .pair-in { --c: var(--in); } .key-box.pair-out, .pair-out { --c: var(--out); }
+.pair { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px;
+  transform-origin: bottom; animation: grow-y .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0ms); }
+.pair i { display: block; flex: 1; max-width: 14px; background: var(--c); border-radius: 4px 4px 2px 2px; min-height: 0; }
+.col[aria-pressed="false"] .pair i { opacity: .55; }
+.col[aria-pressed="true"] .pair i { box-shadow: 0 0 12px -3px var(--c); }
+
+/* Heat grid */
+.heat { display: grid; grid-template-columns: auto repeat(var(--cols, 7), minmax(0, 1fr)); gap: 3px; align-items: center; }
+.heat-col { text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 2px; }
+.heat-row { font-size: 11px; color: var(--muted); padding-right: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.heat-row.foot { color: var(--text); font-weight: 700; padding-top: 6px; }
+.heat-cell { all: unset; box-sizing: border-box; display: block; aspect-ratio: 1; border-radius: 4px; max-height: 30px; width: 100%;
+  background: var(--surface2); cursor: pointer; animation: fade-in .5s ease both; animation-delay: var(--d, 0ms); }
+.heat-cell.foot { margin-top: 6px; border-radius: 6px; }
+.heat-cell.empty { background: none; border: 1px dashed var(--line); cursor: default; }
+.heat-1 { background: color-mix(in srgb, var(--accent) 28%, var(--surface2)); }
+.heat-2 { background: color-mix(in srgb, var(--accent) 50%, var(--surface2)); }
+.heat-3 { background: color-mix(in srgb, var(--accent) 75%, var(--surface2)); }
+.heat-4 { background: var(--accent); }
+.heat-cell.on, .heat-cell:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.heat-scale { display: flex; align-items: center; gap: 3px; justify-content: flex-end; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.heat-scale .heat-cell { width: 12px; height: 12px; aspect-ratio: auto; cursor: default; animation: none; }
+.heat-scale span { margin: 0 4px; }
+.heat-readout { margin: 8px 0 0; font-size: 14px; color: var(--muted); min-height: 1.3em; font-variant-numeric: tabular-nums; }
+
+/* Gauge */
+.gauge { width: 100%; max-width: 150px; margin: 0 auto; }
+.gauge.big { max-width: 200px; }
+.gauge-svg { display: block; width: 100%; overflow: visible; --g: var(--pos); }
+.gauge-svg.high { --g: var(--warn); } .gauge-svg.near { --g: var(--neg); }
+.gauge-track, .gauge-fill { fill: none; stroke-width: 11; stroke-linecap: round; }
+.gauge-track { stroke: var(--surface2); }
+/* The fill length lives in the dash array; the keyframes only own the offset, so with Reduce Motion it is simply shown. */
+.gauge-fill { stroke: var(--g); stroke-dasharray: var(--r) 2; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--g) 60%, transparent));
+  animation: gauge-in .9s cubic-bezier(.3,.6,.2,1) .1s both; }
+.gauge-mark { stroke: var(--muted); stroke-width: 1.5; }
+.gauge-text { fill: var(--text); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gauge.big .gauge-text { font-size: 18px; }
+@keyframes gauge-in { from { stroke-dashoffset: var(--r); } to { stroke-dashoffset: 0; } }
