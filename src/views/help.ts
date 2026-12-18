@@ -8,6 +8,7 @@ import { fill, h } from '../lib/dom';
 import { t } from '../lib/i18n';
 import { APP_NAME } from '../lib/brand';
 import { isIOS, isStandalone } from '../lib/install';
+import { feedbackButton } from '../lib/feedbackButton';
 
 interface Topic {
   id: string;
@@ -203,6 +204,19 @@ function topics(): Topic[] {
       link: { label: t('Open Settings'), view: 'settings' },
     },
     {
+      id: 'split',
+      title: t('Split a bill or a trip'),
+      steps: [
+        t('Go to More > Split expenses.'),
+        t('Split a bill: enter the bill before tax and tip, the tax and tip, and the people. Choose Even, Shares, %, Exact or Items.'),
+        t('With Items, add each dish and tap who shared it. Tax and tip are shared in proportion to what each person had.'),
+        t('Groups & trips: tap “+ New group”, add the people, then “+ Add expense” each time someone pays.'),
+        t('“Settle up” shows the fewest payments that square everyone up. Tap “Mark paid” when someone pays.'),
+      ],
+      note: t('Names and amounts stay on this device. “Share summary” sends only the totals you see, and only when you tap it.'),
+      link: { label: t('Open Split expenses'), view: 'split' },
+    },
+    {
       id: 'privacy',
       title: t('Your privacy'),
       points: [
@@ -240,6 +254,9 @@ export const helpView: FeatureModule = {
       h('header', { class: 'page-head' }, h('button', { class: 'icon-btn', 'aria-label': t('Back'), onclick: () => ctx.go('more') }, '‹'), h('h1', {}, t('Help'))),
       h('p', { class: 'small muted help-intro' }, t('A short guide to each part of {app}. Tap a topic to open it.', { app: APP_NAME })),
       ...topics().map((tp) => topicCard(tp, tp.id === openFirst, ctx.go)),
+      h('section', { class: 'card' }, h('h2', {}, t('Questions or ideas?')),
+        h('p', { class: 'small' }, t('Send a note to whoever shared the app with you. No financial data is included.')),
+        h('div', { class: 'actions' }, feedbackButton(ctx))),
     );
   },
 };

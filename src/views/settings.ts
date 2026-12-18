@@ -13,6 +13,7 @@ import { backupReminderField, privacyAlertsCard } from './prefsSettings';
 import { APP_NAME } from '../lib/brand';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
 import { appearanceCard } from './appearance';
+import { feedbackCard } from './feedbackSettings';
 
 export const settingsView: FeatureModule = {
   id: 'settings',
@@ -72,6 +73,7 @@ export const settingsView: FeatureModule = {
     const privacyCard = await privacyAlertsCard(ctx);
     const lockCard = await lockSettingsCard(ctx, () => ctx.go('settings'));
     const formatCards = await formatSettingsCards(ctx);
+    const feedback = await feedbackCard(ctx);
     const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null;
     const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
 
@@ -105,6 +107,7 @@ export const settingsView: FeatureModule = {
         h('p', { class: 'small' }, persisted ? t('Storage is protected from automatic clean-up ✓') : t('Storage may be cleared by the browser if the device runs low on space.')),
         est?.usage !== undefined ? h('p', { class: 'small muted' }, t('Using {mb} MB', { mb: (est.usage / 1024 / 1024).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })) : null,
         !persisted ? h('button', { class: 'btn', onclick: async () => { const ok = await requestPersistence(); ctx.toast(ok ? t('Storage protected') : t('The browser said no. Installing the app helps.')); ctx.go('settings'); } }, t('Protect storage')) : null),
+      feedback,
       h('section', { class: 'card danger' }, h('h2', {}, t('Erase everything')),
         h('p', { class: 'small' }, t('Deletes all accounts, income, transactions and settings from this device.')),
         h('button', { class: 'btn danger-outline', onclick: async () => {
