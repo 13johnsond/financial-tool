@@ -18,8 +18,9 @@ export default defineConfig({
       injectRegister: false, // registered manually in src/main.ts
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
-        name: 'Financial Tool',
-        short_name: 'Finances',
+        // Keep in step with APP_NAME in src/lib/brand.ts.
+        name: 'M&D Financing',
+        short_name: 'M&D Financing',
         description: 'Private personal finance planner. Your data stays on this device.',
         start_url: './',
         scope: './',
