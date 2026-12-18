@@ -9,6 +9,7 @@ import { todayLocal } from '../lib/id';
 import { isStandalone, requestPersistence } from '../lib/install';
 import { lockSettingsCard } from './lockSettings';
 import { formatSettingsCards } from './formatSettings';
+import { APP_NAME } from '../lib/brand';
 import { langPref, locale, setLangPref, t, type LangPref } from '../lib/i18n';
 import { setThemePref, themePref, type ThemePref } from '../lib/theme';
 
@@ -112,7 +113,7 @@ export const settingsView: FeatureModule = {
           if (prompt(t('Type {word} to confirm', { word }))?.trim().toUpperCase() !== word) return;
           await ctx.db.eraseAll(); const keepLang = langPref(); localStorage.clear(); setLangPref(keepLang); ctx.toast(t('All data erased')); ctx.go('home');
         } }, t('Erase all data'))),
-      h('p', { class: 'muted small center' }, `Financial Tool v${__APP_VERSION__} (${__APP_BUILD__})`),
+      h('p', { class: 'muted small center' }, `${APP_NAME} v${__APP_VERSION__} (${__APP_BUILD__})`),
     );
   },
 };

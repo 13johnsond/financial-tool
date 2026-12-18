@@ -1,4 +1,4 @@
-# Financial Tool
+# M&D Financing
 
 A private personal finance app that installs on iPhone, Android, Mac and Windows from a web link.
 All data stays in the browser's on-device storage (IndexedDB). No server, no accounts, no analytics.

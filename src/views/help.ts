@@ -6,6 +6,7 @@
 import type { FeatureModule } from '../lib/module';
 import { fill, h } from '../lib/dom';
 import { t } from '../lib/i18n';
+import { APP_NAME } from '../lib/brand';
 import { isIOS, isStandalone } from '../lib/install';
 
 interface Topic {
@@ -235,7 +236,7 @@ export const helpView: FeatureModule = {
     const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : 'install-other';
     fill(root,
       h('header', { class: 'page-head' }, h('button', { class: 'icon-btn', 'aria-label': t('Back'), onclick: () => ctx.go('more') }, '‹'), h('h1', {}, t('Help'))),
-      h('p', { class: 'small muted help-intro' }, t('A short guide to each part of the app. Tap a topic to open it.')),
+      h('p', { class: 'small muted help-intro' }, t('A short guide to each part of {app}. Tap a topic to open it.', { app: APP_NAME })),
       ...topics().map((tp) => topicCard(tp, tp.id === openFirst, ctx.go)),
     );
   },

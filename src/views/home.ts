@@ -5,6 +5,7 @@ import { CURRENCIES } from '../lib/currencies';
 import { computeTotals, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { locale, t, tn } from '../lib/i18n';
+import { APP_NAME } from '../lib/brand';
 import { backupReminderDue, SNOOZE_MS } from '../lib/lock';
 import { todayLocal } from '../lib/id';
 import { summarizeMonth } from '../modules/import-budget/budgetSummary';
@@ -89,7 +90,7 @@ export const homeView: FeatureModule = {
         : null,
       accounts.length === 0
         ? h('section', { class: 'card welcome' },
-            h('h2', {}, t('Welcome')),
+            h('h2', {}, t('Welcome to {app}', { app: APP_NAME })),
             h('p', {}, t('Everything you enter is saved only on this device. Nothing is uploaded, and there are no accounts, ads or tracking.')),
             baseCurrencyPicker(),
             h('p', { class: 'muted' }, t('Importing a statement adds its account for you.')),

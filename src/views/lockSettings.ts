@@ -1,6 +1,7 @@
 import type { AppContext } from '../lib/module';
 import { h, field, select } from '../lib/dom';
 import { t } from '../lib/i18n';
+import { APP_NAME } from '../lib/brand';
 import { AUTO_LOCK_CHOICES, biometricName, biometricsAvailable, checkPin, loadLock, makeLockConfig, registerBiometrics, saveLock } from '../lib/lock';
 import { askPin } from './lock';
 
@@ -50,7 +51,7 @@ export async function lockSettingsCard(ctx: AppContext, redraw: () => void): Pro
     if (!cur) return;
     if (bio.checked) {
       try {
-        const credId = await registerBiometrics(t('Finances'));
+        const credId = await registerBiometrics(APP_NAME);
         saveLock({ ...cur, credId });
         ctx.toast(t('{method} unlock on', { method }));
       } catch {
