@@ -12,6 +12,7 @@
  */
 import type { Category, Cents, ID, Transaction } from '../../lib/types';
 import { summarizeMonth, type MonthSummary } from './budgetSummary';
+import { budgetMonthOf } from '../../lib/period';
 
 export interface PeriodCategory {
   categoryId: ID;
@@ -71,7 +72,7 @@ export function summarizePeriod(args: {
 }): PeriodSummary {
   const { months, transactions, categories } = args;
   const inPeriod = new Set(months);
-  const have = new Set(transactions.map((t) => t.date.slice(0, 7)).filter((m) => inPeriod.has(m)));
+  const have = new Set(transactions.map((t) => budgetMonthOf(t.date)).filter((m) => inPeriod.has(m)));
   const monthsWithData = months.filter((m) => have.has(m));
   const monthly = months.map((month) => summarizeMonth({ month, transactions, categories, uncategorizedId: args.uncategorizedId }));
   const n = monthsWithData.length;

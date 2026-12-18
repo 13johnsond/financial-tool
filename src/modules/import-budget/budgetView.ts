@@ -14,6 +14,7 @@ import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
 import { centsToInput, parseMoney } from '../../lib/money';
 import { h } from '../../lib/dom';
 import { newId, todayLocal } from '../../lib/id';
+import { budgetMonthOf, budgetMonthRange, budgetMonthStart } from '../../lib/period';
 import { locale, t, tn } from '../../lib/i18n';
 import { localizeCategories } from './categoryNames';
 import './statements.css';
@@ -113,6 +114,13 @@ function monthLabel(month: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
 }
 
+/** "Dec 25 – Jan 24", for budget months that start on another day than the 1st. */
+function rangeLabel(month: string): string {
+  const r = budgetMonthRange(month);
+  const d = (s: string) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10))).toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
+  return t('{start} – {end}', { start: d(r.start), end: d(r.end) });
+}
+
 function view(
   ctx: AppContext, repo: StatementsRepo,
   state: { month: string; open: string | null; editing: boolean; currency: string; mode: 'month' | 'year'; period: string },
@@ -150,7 +158,9 @@ function view(
       (m) => { state.month = m; state.mode = 'month'; void redraw(); }));
     return wrap;
   }
-  wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next), h('div', { class: 'st-row' }, edit, imp, txBtn));
+  wrap.append(h('div', { class: 'st-row' }, prev, h('h2', {}, monthLabel(state.month)), next));
+  if (budgetMonthStart() > 1) wrap.append(h('p', { class: 'st-muted center' }, rangeLabel(state.month)));
+  wrap.append(h('div', { class: 'st-row' }, edit, imp, txBtn));
   for (const r of checks.reversed) wrap.append(reversedCard(ctx, repo, r, checks.allTx, redraw));
   if (checks.otherCurrencies.length) {
     const note = h('p', { class: 'st-warn' }, t('Also spent this month, not included here: {list}. Pick the currency above to see it.', {
@@ -190,7 +200,7 @@ function view(
   wrap.append(trendChart(ctx, state.month, transactions, categories));
 
   const all = h('div', { class: 'st-card' }, h('h3', {}, t('All categories')));
-  const monthTx = transactions.filter((t) => t.date.startsWith(state.month));
+  const monthTx = transactions.filter((t) => budgetMonthOf(t.date) === state.month);
   for (const l of s.lines) {
     if (l.spent === 0 && l.budget === 0 && l.transactionCount === 0) continue;
     all.append(categoryRow(ctx, l, () => { state.open = state.open === l.categoryId ? null : l.categoryId; void redraw(); }));
@@ -303,9 +313,9 @@ function editBudgets(ctx: AppContext, repo: StatementsRepo, categories: Category
   add.addEventListener('click', () => { draft.push({ id: newId(), name: t('New category'), kind: 'variable', monthlyBudget: 0 }); drawRows(); });
   const suggest = h('button', { type: 'button' }, t('Suggest from last 3 months'));
   suggest.addEventListener('click', () => {
-    const now = todayLocal().slice(0, 7);
+    const now = budgetMonthOf(todayLocal());
     const months = [1, 2, 3].map((i) => shiftMonth(now, -i));
-    const have = new Set(transactions.map((t) => t.date.slice(0, 7)));
+    const have = new Set(transactions.map((t) => budgetMonthOf(t.date)));
     const used = months.filter((m) => have.has(m));
     if (!used.length) { ctx.toast(t('Import a few months of statements first')); return; }
     const sug = suggestBudgets(transactions, draft, used);

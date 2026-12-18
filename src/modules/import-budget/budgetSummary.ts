@@ -9,8 +9,10 @@
  *    because the purchases on the card were already counted. Counting both would double count.
  *  - "Near limit" = 90% or more of a variable budget used by default; the user can change it in Settings.
  *  - Pace: compares spending so far with how far through the month we are, for the current month.
+ *  - Months are budget months (lib/period.ts), which can start on any day set in Settings.
  */
 import type { Category, Cents, ID, Transaction } from '../../lib/types';
+import { budgetMonthOf, monthElapsed } from '../../lib/period';
 
 export type BudgetStatus = 'over' | 'near' | 'ok' | 'no-budget';
 
@@ -74,7 +76,7 @@ export function summarizeMonth(args: {
   let uncategorizedCount = 0;
 
   for (const t of args.transactions) {
-    if (!t.date.startsWith(month)) continue;
+    if (budgetMonthOf(t.date) !== month) continue;
     if (args.accountIds && !args.accountIds.has(t.accountId)) continue;
     const cat = t.categoryId ? byId.get(t.categoryId) : undefined;
     if (!cat || t.categoryId === args.uncategorizedId) uncategorizedCount++;
@@ -87,12 +89,7 @@ export function summarizeMonth(args: {
   }
 
   // Pace: fraction of the month elapsed, only for the month containing `today`.
-  let elapsed: number | null = null;
-  if (args.today && args.today.startsWith(month)) {
-    const [y, m] = month.split('-').map(Number) as [number, number];
-    const daysInMonth = new Date(y, m, 0).getDate();
-    elapsed = Number(args.today.slice(8, 10)) / daysInMonth;
-  }
+  const elapsed = args.today ? monthElapsed(month, args.today) : null;
 
   const lines: CategoryLine[] = [];
   const spendCats = categories.filter((c) => (c.kind === 'fixed' || c.kind === 'variable') && !c.archived);
@@ -154,7 +151,7 @@ export function suggestBudgets(transactions: Transaction[], categories: Category
   const kinds = new Map(categories.map((c) => [c.id, c.kind]));
   const monthSet = new Set(months);
   for (const t of transactions) {
-    if (!t.categoryId || !monthSet.has(t.date.slice(0, 7))) continue;
+    if (!t.categoryId || !monthSet.has(budgetMonthOf(t.date))) continue;
     const k = kinds.get(t.categoryId);
     if (k !== 'fixed' && k !== 'variable') continue;
     out.set(t.categoryId, (out.get(t.categoryId) ?? 0) - t.amount);

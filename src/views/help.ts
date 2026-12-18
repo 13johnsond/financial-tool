@@ -149,6 +149,7 @@ function topics(): Topic[] {
         t('Enter a monthly amount for each category. Fixed costs (rent, phone, insurance) stay the same each month; variable costs (groceries, eating out) change.'),
         t('Come back any time: “Over budget” and “Room to spend” show how this month is going. Use ‹ and › to see other months.'),
       ],
+      note: t('Paid on a set day? In Settings, “Budget month starts on” lets each budget month run from one payday to the next. To change what Home shows, tap “Customize Home” at the bottom of Home.'),
       link: { label: t('Open Budget'), view: 'budget' },
     },
     {
