@@ -36,12 +36,32 @@ function topics(): Topic[] {
       note: t('Installing keeps your data safer: iPhone can clear data for websites you have not opened in a while, but not for apps on your Home Screen.'),
     },
     {
-      id: 'install-other',
-      title: t('Install on Android or a computer'),
+      id: 'install-android',
+      title: t('Install on Android'),
+      steps: [
+        t('Open the app’s link in Chrome.'),
+        t('Tap the ⋮ menu at the top right and choose “Add to Home screen” (or “Install app”).'),
+        t('If asked, choose Install, then confirm.'),
+        t('From now on, open the app from its icon on your Home screen or in your app list.'),
+      ],
       points: [
-        t('Android: open the link in Chrome, tap the ⋮ menu and choose “Install app” or “Add to Home screen”.'),
-        t('Windows, Mac or Linux: open the link in Chrome or Edge and click the install icon at the right of the address bar.'),
+        t('If an “Install” banner appears at the bottom of the screen, you can just tap it.'),
+        t('Samsung Internet: tap the ≡ menu, choose “Add page to”, then “Home screen”.'),
+      ],
+      note: t('Once installed, the app works offline. Uninstalling it deletes its data, so save a backup first.'),
+    },
+    {
+      id: 'install-desktop',
+      title: t('Install on a computer'),
+      steps: [
+        t('Open the app’s link in Chrome or Edge.'),
+        t('Click the install icon at the right of the address bar (a screen with a down arrow), then Install.'),
+        t('The app opens in its own window. Find it later in the Start menu, the Dock or Launchpad, like any other app.'),
+      ],
+      points: [
+        t('No install icon? Chrome: ⋮ menu > “Cast, save and share” > “Install page as app”. Edge: … menu > Apps > “Install this site as an app”.'),
         t('Mac with Safari: choose File > Add to Dock.'),
+        t('Firefox cannot install apps this way. Use Chrome, Edge or Safari.'),
       ],
       note: t('Each phone or computer keeps its own separate copy of your data. To bring statements and changes from one to another, use Sync devices (see below).'),
     },
@@ -309,7 +329,7 @@ export const helpView: FeatureModule = {
   placement: 'more',
   render(root, ctx) {
     // Not installed yet: open the install steps for this device.
-    const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : 'install-other';
+    const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : /Android/i.test(navigator.userAgent) ? 'install-android' : 'install-desktop';
     fill(root,
       h('header', { class: 'page-head' }, h('button', { class: 'icon-btn', 'aria-label': t('Back'), onclick: () => ctx.go('more') }, '‹'), h('h1', {}, t('Help'))),
       h('p', { class: 'small muted help-intro' }, t('A short guide to each part of {app}. Tap a topic to open it.', { app: APP_NAME })),
