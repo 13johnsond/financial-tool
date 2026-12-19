@@ -262,3 +262,13 @@ test('sync carries split parts and maps their categories', () => {
   const put = plan.puts.find((p) => p.store === 'transactions')!.value as Transaction;
   assert.deepEqual(put.splits!.map((s) => s.categoryId), ['mine', 'groc']);
 });
+
+test('the weekday heatmap counts only the spending parts of a split', async () => {
+  const { spendingByDate } = await import('../src/modules/trends/trendMath.ts');
+  const mixed = withSplits(tx('2026-12-04', -50000, 'xfer'), [{ categoryId: 'xfer', amount: -45000 }, { categoryId: 'shop', amount: -5000 }], 'now');
+  const rentSplit = withSplits(tx('2026-12-05', -20000, 'rent'), [{ categoryId: 'rent', amount: -15000 }, { categoryId: 'groc', amount: -5000 }], 'now');
+  const all = spendingByDate([mixed, rentSplit], cats, '2026-12-01', '2026-12-31');
+  assert.equal(all.get('2026-12-04'), 5000);
+  assert.equal(all.get('2026-12-05'), 20000);
+  assert.equal(spendingByDate([rentSplit], cats, '2026-12-01', '2026-12-31', true).get('2026-12-05'), 5000);
+});
