@@ -204,6 +204,18 @@ function topics(): Topic[] {
       note: t('Zelle, Venmo and Bizum payments start in Transfers, which do not count as spending. If one was really a purchase or a bill, move it to a spending category.'),
     },
     {
+      id: 'bills',
+      title: t('Track bills and subscriptions'),
+      steps: [
+        t('Go to More > Bills & subscriptions.'),
+        t('In the list of repeating charges found in your statements, tap Add for each one that is a bill or subscription, or “Not a bill” to hide it. Tap a charge to check its amount and date first.'),
+        t('Tap “+ Add a bill” for bills that are not in your statements yet, like rent paid in cash.'),
+        t('The calendar shows what is due each day, card payments included. Tap a day to see its payments, and ‹ › to change month.'),
+      ],
+      note: t('Card payments appear when a card has a balance and a due day (set it in Accounts). Bills and card payments are marked Paid when a matching payment shows up in an imported statement.'),
+      link: { label: t('Open Bills'), view: 'bills' },
+    },
+    {
       id: 'categories',
       title: t('Change category icons, colors and names'),
       steps: [

@@ -9,6 +9,7 @@ export function homeCardName(id: HomeCardId): string {
     case 'totals': return t('Net worth and totals');
     case 'budget': return t('Budget left this month');
     case 'cardPayments': return t('Upcoming card payments');
+    case 'bills': return t('Upcoming bills');
     case 'week': return t('Spending this week');
     case 'tips': return t('Tips');
   }
