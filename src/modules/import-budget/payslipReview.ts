@@ -3,6 +3,7 @@
  * real tax rate, other deductions and net pay, then which income on the Income screen it updates.
  * Its lines are not added to the budget: the pay shows up as a deposit on the bank statement.
  */
+import { guardedSave } from './guardedSave';
 import type { AppContext } from '../../lib/module';
 import type { DocumentType, IncomeFrequency, IncomeSource } from '../../lib/types';
 import { h } from '../../lib/dom';
@@ -125,7 +126,7 @@ export async function renderPayslipReview(root: HTMLElement, ctx: AppContext, re
       // ---- Save
       const save = h('button', { type: 'button', class: 'st-primary' }, t('Save pay stub'));
       const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
-      save.addEventListener('click', async () => {
+      save.addEventListener('click', guardedSave(ctx, save, async () => {
         if (isNew && applyBox.checked && !name.trim()) { window.alert(t('Enter a name.')); return; }
         save.disabled = true;
         const now = new Date().toISOString();
@@ -139,7 +140,7 @@ export async function renderPayslipReview(root: HTMLElement, ctx: AppContext, re
         });
         ctx.toast(!income ? t('Pay stub saved') : isNew ? t('Income added') : t('Income updated'));
         resolve(true);
-      });
+      }));
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));

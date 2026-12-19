@@ -2,7 +2,7 @@ import './home.css';
 import type { FeatureModule } from '../lib/module';
 import { field, fill, h, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
-import { computeTotals, monthlyTakeHome } from '../lib/money';
+import { computeTotals, isCurrentIncome, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { locale, t, tn } from '../lib/i18n';
 import { APP_NAME } from '../lib/brand';
@@ -15,6 +15,7 @@ import { budgetMonthOf, budgetMonthRange, resolveWeekStart } from '../lib/period
 import { upcomingCardPayments, visibleCards, weekSpending, type HomeCardId } from '../lib/homeLayout';
 import { loadHomeLayout, openHomeEditor } from './homeEditor';
 import type { Account, Category, Transaction } from '../lib/types';
+import { homeBillsCard } from '../modules/bills';
 
 export const homeView: FeatureModule = {
   id: 'home',
@@ -24,14 +25,14 @@ export const homeView: FeatureModule = {
   async render(root, ctx) {
     const [settings, accounts, incomes, layout] = await Promise.all([ctx.db.settings(), ctx.db.all('accounts'), ctx.db.all('incomes'), loadHomeLayout(ctx)]);
     const shown = visibleCards(layout);
-    const needTx = shown.includes('budget') || shown.includes('week');
+    const needTx = shown.includes('budget') || shown.includes('week') || shown.includes('bills');
     const [transactions, categories]: [Transaction[], Category[]] = needTx && accounts.length
       ? await Promise.all([ctx.db.all('transactions'), ctx.db.all('categories')]) : [[], []];
     const alertAt = await budgetAlertAt(ctx.db);
     const cur = settings.baseCurrency;
     const oldCopies = (await ctx.db.keys('statementFiles')).length;
     const tot = computeTotals(accounts, cur);
-    const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
+    const monthlyNet = incomes.filter((i) => i.currency === cur && isCurrentIncome(i, todayLocal())).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
     const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
     const [remDays, firstUse, lastBackup, snoozed] = await Promise.all([
@@ -61,6 +62,7 @@ export const homeView: FeatureModule = {
       h('div', { class: 'stat' }, h('small', { class: 'muted' }, label), secret(value, `big ${cls}`), sub ? h('small', { class: 'muted' }, sub) : null);
 
     const today = todayLocal();
+    const billsCard = shown.includes('bills') && accounts.length ? await homeBillsCard(ctx, accounts, transactions, categories, today) : null;
     const cards: Record<HomeCardId, () => HTMLElement | null> = {
       totals: () => h('div', {},
         h('section', { class: 'card stats' },
@@ -75,6 +77,7 @@ export const homeView: FeatureModule = {
         tot.skipped ? h('p', { class: 'muted small' }, tn(tot.skipped, '{n} account in another currency is not in these totals.', '{n} accounts in other currencies are not in these totals.')) : null),
       budget: () => budgetCard(ctx, accounts, transactions, categories, cur, today, alertAt),
       cardPayments: () => cardPaymentsCard(ctx, accounts, today),
+      bills: () => billsCard,
       week: () => weekCard(ctx, accounts, transactions, categories, cur, today, resolveWeekStart(settings.weekStart)),
       tips: () => tot.utilization !== null && tot.utilization > 0.3
         ? h('section', { class: 'card tip' }, h('strong', {}, t('Tip:') + ' '), t('Your cards are {pct}% used. Keeping this under 30% usually helps credit scores.', { pct: Math.round(tot.utilization * 100) }))

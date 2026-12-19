@@ -74,7 +74,8 @@ export function repoFromDb(db: DB): StatementsRepo {
     transactions: () => db.all('transactions'),
     // putMany is one atomic IndexedDB transaction: a statement is saved all or nothing.
     putTransactions: (t) => (t.length ? db.putMany('transactions', t) : Promise.resolve()),
-    deleteTransactions: async (ids) => { for (const id of ids) await db.delete('transactions', id); },
+    // One atomic IndexedDB transaction: an undo removes all of an import's rows or none.
+    deleteTransactions: (ids) => db.deleteMany('transactions', ids),
     categories: () => db.all('categories'),
     putCategories: (c) => db.putMany('categories', c),
     rules: () => db.all('categoryRules'),
@@ -111,6 +112,10 @@ export async function ensureCategories(repo: StatementsRepo): Promise<Category[]
     return fresh;
   }
   if ((await repo.categoriesVersion()) >= CATEGORIES_VERSION) return existing;
+  // Categories that already follow the current list (brought in by Sync devices from a device that
+  // was moved over before; the version mark itself is per device): just record that. Moving them
+  // again would undo choices made since, such as bringing back Personal Care.
+  if (alreadyCurrent(existing)) { await repo.setCategoriesVersion(CATEGORIES_VERSION); return existing; }
   const [transactions, rules, manualIds] = await Promise.all([repo.transactions(), repo.rules(), repo.manualIds()]);
   const m = migrateCategories({ categories: existing, transactions, rules, manualIds, now: new Date().toISOString() });
   if (m.categories.length) await repo.putCategories(m.categories);
@@ -118,4 +123,10 @@ export async function ensureCategories(repo: StatementsRepo): Promise<Category[]
   for (const r of m.rules) await repo.putRule(r);
   await repo.setCategoriesVersion(CATEGORIES_VERSION);
   return repo.categories();
+}
+
+/** Version 2 added Credit Card Payments and Interest Payments; older lists never had them. */
+export function alreadyCurrent(categories: Category[]): boolean {
+  const ids = new Set(categories.map((c) => c.id));
+  return ids.has('cat-card-payment') && ids.has('cat-interest');
 }

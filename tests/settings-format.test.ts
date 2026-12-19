@@ -98,14 +98,14 @@ test('week start', () => {
 
 test('home layout: normalize, reorder, hide', () => {
   const l = home.normalizeLayout({ order: ['week', 'nope', 'totals', 'week'], hidden: ['tips', 'x'] });
-  assert.deepEqual(l.order, ['week', 'totals', 'budget', 'cardPayments', 'tips']);
+  assert.deepEqual(l.order, ['week', 'totals', 'budget', 'cardPayments', 'bills', 'tips']);
   assert.deepEqual(l.hidden, ['tips']);
   assert.deepEqual(home.normalizeLayout(null), home.DEFAULT_HOME_LAYOUT);
   const up = home.moveCard(l, 'budget', -1);
   assert.deepEqual(up.order.slice(0, 3), ['week', 'budget', 'totals']);
   assert.equal(home.moveCard(l, 'week', -1), l);
   const shown = home.setCardShown(home.setCardShown(l, 'week', false), 'tips', true);
-  assert.deepEqual(home.visibleCards(shown), ['totals', 'budget', 'cardPayments', 'tips']);
+  assert.deepEqual(home.visibleCards(shown), ['totals', 'budget', 'cardPayments', 'bills', 'tips']);
 });
 
 test('home cards: next card payment and this week', () => {
