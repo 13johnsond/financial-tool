@@ -1,5 +1,5 @@
 /** The app's name, shown on the Home Screen, in the browser tab and inside the app. A name, so never translated. */
-export const APP_NAME = 'M&D Financing';
+export const APP_NAME = 'MoniCoin';
 
 /**
  * Where "Send feedback" emails go when nobody has typed an address in Settings yet.

@@ -19,8 +19,8 @@ export default defineConfig({
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         // Keep in step with APP_NAME in src/lib/brand.ts.
-        name: 'M&D Financing',
-        short_name: 'M&D Financing',
+        name: 'MoniCoin',
+        short_name: 'MoniCoin',
         description: 'Private personal finance planner. Your data stays on this device.',
         start_url: './',
         scope: './',

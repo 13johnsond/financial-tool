@@ -289,7 +289,7 @@ export class DB {
 export function validateBackup(b: unknown): asserts b is BackupFile {
   const x = b as BackupFile;
   if (!x || typeof x !== 'object' || x.app !== 'financial-tool' || typeof x.data !== 'object' || x.data === null) {
-    throw new Error(t('This file is not an {app} backup.', { app: APP_NAME }));
+    throw new Error(t('This file is not a {app} backup.', { app: APP_NAME }));
   }
   if (typeof x.schemaVersion !== 'number' || x.schemaVersion > DB_VERSION) {
     throw new Error(t('This backup was made by a newer version of the app. Update the app first.'));

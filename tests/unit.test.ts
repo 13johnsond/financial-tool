@@ -66,7 +66,7 @@ test('DB CRUD, cascade delete, export/import', async () => {
   await db.importAll(JSON.parse(JSON.stringify(backup)));
   assert.equal((await db.all('transactions')).length, 3);
   assert.equal((await db.get('incomes', 'i1'))?.depositAccountId, 'a1');
-  await assert.rejects(db.importAll({ app: 'nope' } as never), /not an M&D Financing backup/);
+  await assert.rejects(db.importAll({ app: 'nope' } as never), /not a MoniCoin backup/);
   // a bad import must not wipe data
   await assert.rejects(db.importAll({ ...backup, data: { ...backup.data, accounts: [{ nope: 1 }] } } as never));
   assert.equal((await db.all('accounts')).length, 1);

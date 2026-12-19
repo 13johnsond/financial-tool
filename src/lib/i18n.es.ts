@@ -36,7 +36,7 @@ export const ES: Record<string, string> = {
   // Storage and backup errors
   'Wrong passphrase, or the file is damaged.': 'La contraseña no es correcta o el archivo está dañado.',
   'Close other tabs of this app and try again.': 'Cierra las demás pestañas de esta app e inténtalo de nuevo.',
-  'This file is not an {app} backup.': 'Este archivo no es una copia de seguridad de {app}.',
+  'This file is not a {app} backup.': 'Este archivo no es una copia de seguridad de {app}.',
   'This backup was made by a newer version of the app. Update the app first.': 'Esta copia de seguridad se hizo con una versión más nueva de la app. Actualiza la app primero.',
   'Backup is damaged ({part}).': 'La copia de seguridad está dañada ({part}).',
 
