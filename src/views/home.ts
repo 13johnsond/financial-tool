@@ -2,7 +2,7 @@ import './home.css';
 import type { FeatureModule } from '../lib/module';
 import { field, fill, h, select } from '../lib/dom';
 import { CURRENCIES } from '../lib/currencies';
-import { computeTotals, monthlyTakeHome } from '../lib/money';
+import { computeTotals, isCurrentIncome, monthlyTakeHome } from '../lib/money';
 import { installHint } from '../lib/install';
 import { locale, t, tn } from '../lib/i18n';
 import { APP_NAME } from '../lib/brand';
@@ -32,7 +32,7 @@ export const homeView: FeatureModule = {
     const cur = settings.baseCurrency;
     const oldCopies = (await ctx.db.keys('statementFiles')).length;
     const tot = computeTotals(accounts, cur);
-    const monthlyNet = incomes.filter((i) => i.currency === cur).reduce((s, i) => s + monthlyTakeHome(i), 0);
+    const monthlyNet = incomes.filter((i) => i.currency === cur && isCurrentIncome(i, todayLocal())).reduce((s, i) => s + monthlyTakeHome(i), 0);
     const m = (c: number) => ctx.money(c, cur);
     const ts = (v: string | null) => (v ? Date.parse(v) || null : null);
     const [remDays, firstUse, lastBackup, snoozed] = await Promise.all([

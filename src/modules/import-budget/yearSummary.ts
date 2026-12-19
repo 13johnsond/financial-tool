@@ -59,9 +59,12 @@ export function yearMonths(year: string): string[] {
   return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
 }
 
-/** Calendar years that have transactions, newest first. */
+/**
+ * Years that have transactions, newest first. A year is its 12 budget months, so with budget months
+ * named after the next month (start day after the 15th) a purchase on Dec 20 belongs to next year.
+ */
 export function yearsWithData(transactions: Transaction[]): string[] {
-  return [...new Set(transactions.map((t) => t.date.slice(0, 4)))].filter((y) => /^\d{4}$/.test(y)).sort().reverse();
+  return [...new Set(transactions.map((t) => budgetMonthOf(t.date).slice(0, 4)))].filter((y) => /^\d{4}$/.test(y)).sort().reverse();
 }
 
 export function summarizePeriod(args: {

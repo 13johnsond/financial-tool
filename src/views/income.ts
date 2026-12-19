@@ -1,8 +1,8 @@
 import type { AppContext, FeatureModule } from '../lib/module';
 import type { IncomeFrequency, IncomeSource } from '../lib/types';
 import { fill, h, field, moneyInput, select, sheet } from '../lib/dom';
-import { centsToInput, DEFAULT_TAX_PERCENT, monthlyIncome, monthlyTakeHome, parseMoney, parsePercent, PERIODS_PER_YEAR } from '../lib/money';
-import { newId, nowISO } from '../lib/id';
+import { centsToInput, DEFAULT_TAX_PERCENT, isCurrentIncome, monthlyIncome, monthlyTakeHome, parseMoney, parsePercent, PERIODS_PER_YEAR } from '../lib/money';
+import { newId, nowISO, todayLocal } from '../lib/id';
 import { CURRENCIES } from '../lib/currencies';
 import { locale, t, tn } from '../lib/i18n';
 
@@ -118,6 +118,13 @@ function incomeForm(ctx: AppContext, existing: IncomeSource | undefined, onSaved
   if (!i) setTimeout(() => name.focus(), 250);
 }
 
+/** "Ended · " or "Starts 2027-01-05 · " in front of an income that is not being paid now. */
+function incomeStatus(i: IncomeSource, today: string): string {
+  if (i.endDate && i.endDate < today) return `${t('Ended')} · `;
+  if (i.startDate && i.startDate > today) return `${t('Starts {date}', { date: i.startDate })} · `;
+  return '';
+}
+
 export const incomeView: FeatureModule = {
   id: 'income',
   get title() { return t('Income'); },
@@ -127,7 +134,10 @@ export const incomeView: FeatureModule = {
     const settings = await ctx.db.settings();
     const draw = async () => {
       const list = (await ctx.db.all('incomes')).sort((a, b) => monthlyIncome(b) - monthlyIncome(a));
-      const inBase = list.filter((i) => i.currency === settings.baseCurrency);
+      const today = todayLocal();
+      // Ended (or not yet started) incomes stay in the list but are not added into the monthly totals.
+      const inBase = list.filter((i) => i.currency === settings.baseCurrency && isCurrentIncome(i, today));
+      const otherCurrency = list.filter((i) => i.currency !== settings.baseCurrency).length;
       const sum = (basis: 'net' | 'gross') => inBase.filter((i) => i.basis === basis).reduce((t, i) => t + monthlyIncome(i), 0);
       const gross = sum('gross');
       const takeHome = inBase.reduce((t, i) => t + monthlyTakeHome(i), 0);
@@ -147,10 +157,10 @@ export const incomeView: FeatureModule = {
                   ? t('includes about {amount} estimated from before-tax pay', { amount: ctx.money(estimated, settings.baseCurrency) })
                   : t('{amount} a year', { amount: ctx.money(yearly('net'), settings.baseCurrency) }))) : null,
               gross ? h('div', {}, h('small', { class: 'muted' }, t('Monthly before tax')), h('strong', { class: 'big' }, ctx.money(gross, settings.baseCurrency)), h('small', { class: 'muted' }, t('{amount} a year', { amount: ctx.money(yearly('gross'), settings.baseCurrency) }))) : null,
-              inBase.length < list.length ? h('small', { class: 'muted' }, tn(list.length - inBase.length, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
+              otherCurrency ? h('small', { class: 'muted' }, tn(otherCurrency, '{n} income in another currency is not included.', '{n} incomes in other currencies are not included.')) : null),
         list.length ? h('section', { class: 'card' }, h('ul', { class: 'list' }, list.map((i) =>
           h('li', {}, h('button', { class: 'row', onclick: () => incomeForm(ctx, i, draw, settings.baseCurrency) },
-            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${freqText(i)} · ${i.basis === 'net' ? t('take-home') : (i.deductionsPercent
+            h('span', { class: 'row-main' }, h('strong', {}, i.name), h('small', { class: 'muted' }, `${incomeStatus(i, today)}${freqText(i)} · ${i.basis === 'net' ? t('take-home') : (i.deductionsPercent
               ? t('before tax, {pct}% tax, {ded}% other deductions', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()), ded: i.deductionsPercent.toLocaleString(locale()) })
               : t('before tax, {pct}% est. tax', { pct: (i.taxPercent ?? DEFAULT_TAX_PERCENT).toLocaleString(locale()) }))}`)),
             h('span', { class: 'amount pos' }, ctx.money(i.amount, i.currency))))))) : null,

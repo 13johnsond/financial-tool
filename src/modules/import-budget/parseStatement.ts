@@ -178,8 +178,15 @@ function parseLooseDate(raw: string, order: 'mdy' | 'dmy'): LooseDate | null {
   return null;
 }
 
+/** Days in each month; February allows the 29th when the year is unknown or a leap year. */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 function valid(d: LooseDate): LooseDate | null {
-  return d.m >= 1 && d.m <= 12 && d.d >= 1 && d.d <= 31 ? d : null;
+  if (!(d.m >= 1 && d.m <= 12 && d.d >= 1)) return null;
+  const leap = d.y === undefined || (d.y % 4 === 0 && (d.y % 100 !== 0 || d.y % 400 === 0));
+  const max = d.m === 2 && !leap ? 28 : MONTH_DAYS[d.m - 1]!;
+  // "02/30" or "04/31" is a reference number or a misread, never a date (saving it would store a date that does not exist).
+  return d.d <= max ? d : null;
 }
 
 function iso(y: number, m: number, d: number): ISODate {

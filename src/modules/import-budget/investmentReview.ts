@@ -3,6 +3,7 @@
  * the period's contributions, dividends and fees, and whether to update the account's value.
  * Nothing here is added to the budget. All on the device.
  */
+import { guardedSave } from './guardedSave';
 import type { AppContext } from '../../lib/module';
 import type { Account, DocumentType } from '../../lib/types';
 import { h, moneyInput } from '../../lib/dom';
@@ -170,7 +171,7 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
       // ---- Save
       const save = h('button', { type: 'button', class: 'st-primary' }, t('Save statement'));
       const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
-      save.addEventListener('click', async () => {
+      save.addEventListener('click', guardedSave(ctx, save, async () => {
         if (isNew && !fresh.name.trim()) { window.alert(t('Enter a name.')); return; }
         save.disabled = true;
         const now = new Date().toISOString();
@@ -188,7 +189,7 @@ export async function renderInvestmentReview(root: HTMLElement, ctx: AppContext,
         });
         ctx.toast(isNew ? t('Added “{account}”', { account: acct.name }) : t('Saved'));
         resolve(true);
-      });
+      }));
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));
