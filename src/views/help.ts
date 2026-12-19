@@ -123,7 +123,7 @@ function topics(): Topic[] {
       intro: t('A PDF downloaded from your bank’s website or app works best. Scanned PDFs and photos of paper statements work too.'),
       steps: [
         t('Go to More > Import. You do not need to add the account first: the app finds it from the statement, or adds it.'),
-        t('For a PDF, choose the file under “PDF statements”.'),
+        t('For a PDF or a CSV file from your bank, choose it under “PDF statements and CSV files”.'),
         t('For paper, go to “Photos or scans of a paper statement” and tap “Take a photo” (or “Choose photos”). Add one photo per page with “Add another page”, then tap “Read”.'),
         t('Check the review screen: a ✓ means every amount adds up to the statement’s balances, and highlighted rows were hard to read. Tap an amount to switch money in / out, untick anything you want to skip.'),
         t('At the top of the review screen, check the account: rename a new one, or pick a different account if it is wrong.'),
@@ -137,7 +137,7 @@ function topics(): Topic[] {
         t('Password-protected PDFs work: the app asks for the password.'),
         t('Transactions you already imported are marked, so nothing is counted twice.'),
         t('More > Statements lists every statement you imported, by account and month, with its dates and totals. The statement file itself is not kept.'),
-        t('Every saved transaction is under More > Transactions (or “All transactions” on Budget): search, filter by account, month or category, and change categories.'),
+        t('Every saved transaction is under More > Transactions. See “Find, split and add notes to transactions” below.'),
       ],
       note: t('Statements and photos are read on your device and never uploaded.'),
       link: { label: t('Open Import'), view: 'import' },
@@ -205,6 +205,41 @@ function topics(): Topic[] {
       note: t('Zelle, Venmo and Bizum payments start in Transfers, which do not count as spending. If one was really a purchase or a bill, move it to a spending category.'),
     },
     {
+      id: 'transactions',
+      title: t('Find, split and add notes to transactions'),
+      steps: [
+        t('Go to More > Transactions (or tap “All transactions” on Budget).'),
+        t('Type in Search to find a description, note, category or an exact amount. Start with # to search tags, like #vacation.'),
+        t('Tap “More filters” to narrow it down by account, month or dates, category, tag, money in or out, or amount. Sort changes the order.'),
+        t('Tap ✎ next to a transaction to add notes and tags, or to split it.'),
+      ],
+      points: [
+        t('Split one purchase across categories, for example a Costco trip that is part groceries, part household: tap “Split across categories”, add a part for each category with its amount (or tap “Split evenly”), then Save. A ✓ shows when the parts add up.'),
+        t('Each part counts in its own budget. “Don’t split” puts it back in one category.'),
+        t('Tags are short labels separated by commas, such as vacation or work trip. Use them to find everything for one trip or project.'),
+        t('“Clear all filters” shows everything again.'),
+      ],
+      link: { label: t('Open Transactions'), view: 'transactions' },
+    },
+    {
+      id: 'csv',
+      title: t('Import or export a CSV file'),
+      intro: t('No PDF statements from your bank? Most banks let you download transactions as a CSV file (sometimes called “Export” or “Download to Excel”).'),
+      steps: [
+        t('Download the CSV file from your bank’s website or app.'),
+        t('Go to More > Import and choose it under “PDF statements and CSV files”.'),
+        t('On the review screen, check the account and the amounts. If money in and out are the wrong way round, tap an amount to switch it.'),
+        t('Tap “Save transactions”.'),
+      ],
+      points: [
+        t('US, Spanish and Mexican bank files work, with commas, semicolons or tabs between columns. Columns are found by their headings in English or Spanish.'),
+        t('Import one account per file. A file that mixes currencies cannot be imported.'),
+        t('To export, go to More > Transactions, filter to what you want and tap “Export CSV”. Split transactions get one row per part. Open the file in Excel, Numbers or Google Sheets.'),
+      ],
+      note: t('An exported file holds your transactions and goes only where you save it. Keep it somewhere private.'),
+      link: { label: t('Open Import'), view: 'import' },
+    },
+    {
       id: 'trends',
       title: t('See your trends'),
       intro: t('More > Trends shows how your money is moving, worked out on your device:'),
@@ -252,7 +287,7 @@ function topics(): Topic[] {
       title: t('Choose what Home shows'),
       steps: [
         t('Scroll to the bottom of the Home tab and tap “Customize Home” (or go to More > Settings & backup > Home screen).'),
-        t('Tick the cards you want: net worth and totals, budget left this month, spending this week, upcoming card payments and tips.'),
+        t('Tick the cards you want: net worth and totals, net worth over time, savings goals, budget left this month, spending this week, upcoming bills, upcoming card payments and tips.'),
         t('Use the arrows to change their order. “Reset to default” puts everything back.'),
       ],
       note: t('Backup reminders and the welcome card always show. Each device keeps its own Home layout.'),
