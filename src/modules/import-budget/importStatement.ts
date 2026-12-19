@@ -5,7 +5,7 @@
 import { scrubText } from '../../lib/scrub';
 import type { AccountType, Category, CategoryRule, ID, ImportBatch, Transaction } from '../../lib/types';
 import { categorize, normalizeMerchant, type CategoryGuess } from './categorize';
-import type { ParsedStatement, ParsedTransaction } from './parseStatement';
+import { fold, type ParsedStatement, type ParsedTransaction } from './parseStatement';
 
 export interface ImportRow {
   tx: Transaction;
@@ -53,6 +53,10 @@ export function buildImport(args: {
     seen.set(k, (seen.get(k) ?? 0) + 1);
   }
 
+  // A CSV file can name each row's category (a spreadsheet, or this app's own export).
+  const byName = new Map<string, ID>();
+  for (const c of args.categories) if (!c.archived) byName.set(fold(c.name).trim(), c.id);
+
   const rows: ImportRow[] = args.parsed.transactions.map((raw) => {
     // Names, ID numbers and full account numbers never get saved (only the last 4 digits).
     const p = { ...raw, description: scrubText(raw.description) };
@@ -60,6 +64,8 @@ export function buildImport(args: {
     if (args.accountType === 'credit_card' && guess.categoryId === 'cat-income' && valid.has('cat-card-payment')) {
       guess = { ...guess, categoryId: 'cat-card-payment' };
     }
+    const named = raw.extra?.category ? byName.get(fold(raw.extra.category).trim()) : undefined;
+    if (named) guess = { categoryId: named, basis: 'file' };
     const k = fingerprint(p);
     const left = seen.get(k) ?? 0;
     const duplicate = left > 0;
@@ -77,6 +83,8 @@ export function buildImport(args: {
         categoryId: guess.categoryId,
         source: 'pdf',
         importBatchId: batchId,
+        ...(raw.extra?.notes ? { notes: raw.extra.notes } : {}),
+        ...(raw.extra?.tags?.length ? { tags: raw.extra.tags } : {}),
         createdAt: now,
         updatedAt: now,
       },

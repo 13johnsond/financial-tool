@@ -5,6 +5,7 @@
  * Same rules as the Budget screen: transfers and card payments are not spending, refunds lower
  * their category, transactions with no category count as variable spending.
  */
+import { expandSplits } from '../../lib/txExtras';
 import type { Account, Category, Cents, ID, ISODate, Transaction } from '../../lib/types';
 import { summarizeMonth } from '../import-budget/budgetSummary';
 import { addDays, weekStartOf } from '../../lib/period';
@@ -32,7 +33,8 @@ export function cashFlow(months: string[], transactions: Transaction[], categori
 export function spendingByDate(transactions: Transaction[], categories: Category[], from: ISODate, to: ISODate, variableOnly = false): Map<ISODate, Cents> {
   const kind = new Map(categories.map((c) => [c.id, c.kind]));
   const net = new Map<ISODate, Cents>();
-  for (const t of transactions) {
+  // Split transactions: only the parts in spending categories count (variableOnly then keeps the variable parts).
+  for (const t of expandSplits(transactions)) {
     if (t.date < from || t.date > to) continue;
     const k = t.categoryId ? kind.get(t.categoryId) ?? 'variable' : 'variable';
     if (k === 'income' || k === 'transfer' || (variableOnly && k === 'fixed')) continue;

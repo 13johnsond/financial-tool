@@ -2,6 +2,7 @@
  * "Budget" screen: monthly summary, over-budget and room-to-spend, category drill-down with
  * re-categorizing, and budget editing (fixed vs variable).
  */
+import { expandSplits } from '../../lib/txExtras';
 import type { AppContext, FeatureModule } from '../../lib/module';
 import type { Category, Transaction } from '../../lib/types';
 import { repeatedImports, reversedCardImports, spendingByCurrency, startMonth, switchedImport, type RepeatImport, type ReversedImport } from './budgetChecks';
@@ -203,7 +204,8 @@ function view(
   wrap.append(trendChart(ctx, state.month, transactions, categories));
 
   const all = h('div', { class: 'st-card' }, h('h3', {}, t('All categories')));
-  const monthTx = transactions.filter((t) => budgetMonthOf(t.date) === state.month);
+  // Split transactions show up under each of their categories, with that part's amount.
+  const monthTx = expandSplits(transactions).filter((t) => budgetMonthOf(t.date) === state.month);
   for (const l of s.lines) {
     if (l.spent === 0 && l.budget === 0 && l.transactionCount === 0) continue;
     all.append(categoryRow(ctx, l, colors.get(l.categoryId), () => { state.open = state.open === l.categoryId ? null : l.categoryId; void redraw(); }));

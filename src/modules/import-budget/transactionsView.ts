@@ -10,7 +10,12 @@ import { locale, t, tn } from '../../lib/i18n';
 import { todayLocal } from '../../lib/id';
 import { localizeCategories } from './categoryNames';
 import { ensureCategories, repoFromDb, type StatementsRepo } from './repo';
-import { dataCheck, filterTransactions, monthsWithTransactions, NO_CATEGORY, type TxFilter } from './transactionFilter';
+import { dataCheck, extraFilterCount, filteredTotals, filterTransactions, monthsWithTransactions, NO_CATEGORY, NO_TAG, type TxFilter, type TxSort } from './transactionFilter';
+import { allTags, expandSplits } from '../../lib/txExtras';
+import { centsToInput, parseMoney } from '../../lib/money';
+import { exportCsv, type ExportRow } from './csv';
+import { saveFile } from '../../lib/backup';
+import { numberStyle, SEPARATORS } from '../../lib/format';
 import { startMonth } from './budgetChecks';
 import { txList } from './txList';
 import './statements.css';
@@ -76,29 +81,46 @@ async function draw2(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, s
     h('option', { value: 'in', selected: f.direction === 'in' }, t('Money in')));
   dirSel.addEventListener('change', () => set({ direction: (dirSel.value || undefined) as TxFilter['direction'] }));
 
+  const more = moreFilters(f, all, set);
+  const anyFilter = Object.entries(f).some(([k, v]) => k !== 'sort' && v !== undefined && v !== '' && v !== false);
+
   const shown = filterTransactions(all, f, categories);
   const wrap = h('div', { class: 'st-wrap' });
   wrap.append(h('h2', {}, t('Transactions')),
     h('p', { class: 'st-muted' }, t('Every transaction saved on this device, from statements you imported or typed in. Statement files are not kept, but their transactions are.')),
-    h('div', { class: 'st-card st-filters' }, search, acctSel, perSel, catSel, dirSel,
+    h('div', { class: 'st-card st-filters' }, search,
+      h('p', { class: 'st-muted' }, t('Search descriptions, notes, #tags, categories or an exact amount.')),
+      acctSel, perSel, catSel, dirSel, more,
+      anyFilter ? h('button', { type: 'button', class: 'st-linkbtn', onclick: () => { state.f = {}; state.limit = PAGE; void redraw(); } }, t('Clear all filters')) : null,
       f.batchId ? h('p', { class: 'st-muted' }, t('Showing one statement.'), ' ', h('button', { type: 'button', class: 'st-linkbtn', onclick: () => set({ batchId: undefined }) }, t('Show all'))) : null));
 
   // Totals per currency (never added across currencies).
-  const totals = new Map<string, { out: number; in: number }>();
-  for (const x of shown) {
-    const c = curOf.get(x.accountId) ?? '?';
-    const v = totals.get(c) ?? { out: 0, in: 0 };
-    if (x.amount < 0) v.out -= x.amount; else v.in += x.amount;
-    totals.set(c, v);
-  }
-  const sum = h('div', { class: 'st-card' }, h('p', {}, tn(shown.length, '{n} transaction', '{n} transactions')));
+  const totals = filteredTotals(shown, f, (id) => curOf.get(id) ?? '?');
+  const exportBtn = h('button', { type: 'button', disabled: !shown.length }, t('Export CSV'));
+  exportBtn.addEventListener('click', async () => {
+    const catName = new Map(categories.map((c) => [c.id, c.name]));
+    const rows: ExportRow[] = expandSplits(shown).map((x) => ({
+      date: x.date, account: acctName.get(x.accountId) ?? '', description: x.description, amount: x.amount,
+      currency: curOf.get(x.accountId) ?? '', category: (x.categoryId && catName.get(x.categoryId)) || '',
+      tags: x.tags ?? [], notes: x.notes ?? '', part: x.part ? `${x.part.index + 1}/${x.part.count}` : undefined,
+    }));
+    const style = numberStyle();
+    const decimal = style === 'auto'
+      ? (new Intl.NumberFormat(locale()).formatToParts(1.5).find((p) => p.type === 'decimal')?.value === ',' ? ',' : '.')
+      : SEPARATORS[style].decimal === ',' ? ',' : '.';
+    const res = await saveFile(`transactions-${todayLocal()}.csv`, exportCsv(rows, decimal), 'text/csv');
+    if (res !== 'cancelled') ctx.toast(tn(rows.length, 'Exported {n} row', 'Exported {n} rows'));
+  });
+  const sum = h('div', { class: 'st-card' }, h('div', { class: 'st-row' }, h('p', {}, tn(shown.length, '{n} transaction', '{n} transactions')), exportBtn));
   for (const [c, v] of totals) sum.append(h('p', { class: 'st-muted' }, `${c}: ${t('Money out {out} · Money in {in}', { out: ctx.money(v.out, c), in: ctx.money(v.in, c) })}`));
+  sum.append(h('p', { class: 'st-muted' }, t('Export saves the transactions shown as a CSV file for a spreadsheet. Split transactions get one row per part. The file stays with you.')));
   wrap.append(sum);
 
   const list = h('div', { class: 'st-card' });
   list.append(txList(ctx, repo, shown.slice(0, state.limit), all, categories, redraw, {
     empty: all.length ? t('No transactions match.') : t('No transactions yet. Import a statement to add some.'),
     fullDate: true,
+    keepOrder: true,
     currencyOf: (id) => curOf.get(id),
     detail: f.accountId ? undefined : (x) => acctName.get(x.accountId) ?? t('No account'),
   }));
@@ -126,4 +148,40 @@ async function draw2(root: HTMLElement, ctx: AppContext, repo: StatementsRepo, s
   });
   wrap.append(check);
   root.replaceChildren(wrap);
+}
+
+/** Tag, amount range, dates, notes, split and sort: folded away under "More filters". */
+function moreFilters(f: TxFilter, all: Parameters<typeof allTags>[0], set: (patch: Partial<TxFilter>) => void): HTMLElement {
+  const tags = allTags(all);
+  const tagSel = h('select', {}, h('option', { value: '' }, t('Any tag')),
+    ...tags.map(({ tag, count }) => h('option', { value: tag, selected: f.tag === tag }, `#${tag} (${count})`)),
+    h('option', { value: NO_TAG, selected: f.tag === NO_TAG }, t('No tags')));
+  tagSel.addEventListener('change', () => set({ tag: tagSel.value || undefined }));
+  const amountBox = (value: number | undefined, key: 'minAmount' | 'maxAmount') => {
+    const i = h('input', { inputmode: 'decimal', autocomplete: 'off', value: value === undefined ? '' : centsToInput(value), placeholder: key === 'minAmount' ? '0' : t('Any') });
+    i.addEventListener('change', () => { const v = parseMoney(i.value); set({ [key]: v === null ? undefined : Math.abs(v) }); });
+    return i;
+  };
+  const dateBox = (value: string | undefined, key: 'from' | 'to') => {
+    const i = h('input', { type: 'date', value: value ?? '' });
+    i.addEventListener('change', () => set({ [key]: i.value || undefined }));
+    return i;
+  };
+  const sortSel = h('select', {}, ...([['newest', t('Newest first')], ['oldest', t('Oldest first')], ['largest', t('Largest amount first')], ['smallest', t('Smallest amount first')]] as [TxSort, string][])
+    .map(([v, l]) => h('option', { value: v, selected: (f.sort ?? 'newest') === v }, l)));
+  sortSel.addEventListener('change', () => set({ sort: sortSel.value === 'newest' ? undefined : sortSel.value as TxSort }));
+  const check = (label: string, on: boolean | undefined, key: 'withNotes' | 'splitOnly') => {
+    const b = h('input', { type: 'checkbox', checked: !!on });
+    b.addEventListener('change', () => set({ [key]: b.checked || undefined }));
+    return h('label', { class: 'st-row' }, label, b);
+  };
+  const n = extraFilterCount(f);
+  return h('details', { class: 'st-more-filters', open: n > 0 },
+    h('summary', {}, n ? t('More filters ({n} on)', { n }) : t('More filters')),
+    h('div', { class: 'st-filter-grid' },
+      h('label', {}, t('Tag'), tagSel), h('label', {}, t('Sort'), sortSel),
+      h('label', {}, t('Amount from'), amountBox(f.minAmount, 'minAmount')), h('label', {}, t('Amount up to'), amountBox(f.maxAmount, 'maxAmount')),
+      h('label', {}, t('From date'), dateBox(f.from, 'from')), h('label', {}, t('To date'), dateBox(f.to, 'to'))),
+    check(t('Only with notes'), f.withNotes, 'withNotes'),
+    check(t('Only split transactions'), f.splitOnly, 'splitOnly'));
 }

@@ -42,6 +42,8 @@ export interface ParsedTransaction {
   confidence: 'high' | 'medium' | 'low';
   page: number;
   rawLine: string;
+  /** CSV files only: a category name, notes and tags given in the file (a spreadsheet, or this app's own export). */
+  extra?: { category?: string; notes?: string; tags?: string[] };
 }
 
 export interface Reconciliation {
@@ -141,7 +143,7 @@ function monthNumber(word: string): number | undefined {
   return MONTHS[fold(word).replace(/\./g, '').slice(0, 3)];
 }
 
-interface LooseDate { y?: number; m: number; d: number }
+export interface LooseDate { y?: number; m: number; d: number }
 
 // A date at the very start of a line (run on folded text so Spanish accents are gone).
 const LEADING_DATE = new RegExp(
@@ -154,7 +156,7 @@ const LEADING_DATE = new RegExp(
   'i',
 );
 
-function parseLooseDate(raw: string, order: 'mdy' | 'dmy'): LooseDate | null {
+export function parseLooseDate(raw: string, order: 'mdy' | 'dmy'): LooseDate | null {
   const s = fold(raw).replace(/,/g, '').replace(/\s+/g, ' ').trim();
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return valid({ y: +m[1]!, m: +m[2]!, d: +m[3]! });
