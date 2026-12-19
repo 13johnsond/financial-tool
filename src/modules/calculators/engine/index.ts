@@ -7,3 +7,4 @@ export * from "./rent";
 export * from "./currency";
 export * from "./transfer";
 export * from "./goals";
+export * from "./split";
