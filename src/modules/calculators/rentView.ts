@@ -1,7 +1,8 @@
 import type { FeatureModule } from '../../lib/module';
 import { fill, h, field, moneyInput } from '../../lib/dom';
-import { monthlyTakeHome, normalizeDecimal, PERIODS_PER_YEAR } from '../../lib/money';
+import { isCurrentIncome, monthlyTakeHome, normalizeDecimal, PERIODS_PER_YEAR } from '../../lib/money';
 import { locale, t, tn } from '../../lib/i18n';
+import { todayLocal } from '../../lib/id';
 import { leaseCost, rentAffordability, rentAfterIncreases, splitRent, type SplitMethod } from './engine';
 import { rentRuleText } from './engineText';
 import { intInput, live, moneyValue, note, percentInput, readInt, readMoney, readPercent, segmented, stat } from './ui';
@@ -14,9 +15,9 @@ export const rentView: FeatureModule = {
   async render(root, ctx) {
     const settings = await ctx.db.settings();
     const cur = settings.baseCurrency;
-    const incomes = (await ctx.db.all('incomes')).filter((i) => i.currency === cur);
+    const incomes = (await ctx.db.all('incomes')).filter((i) => i.currency === cur && isCurrentIncome(i, todayLocal()));
     const yearly = (basis: 'gross' | 'net') => incomes.filter((i) => i.basis === basis).reduce((s, i) => s + i.amount * PERIODS_PER_YEAR[i.frequency], 0);
-    const cards = (await ctx.db.all('accounts')).filter((a) => (a.type === 'credit_card' || a.type === 'loan') && !a.archived && a.currency === cur);
+    const cards = (await ctx.db.all('accounts')).filter((a) => (a.type === 'credit_card' || a.type === 'loan') && !a.archived && a.currency === cur && a.balance > 0);
     const minPayments = cards.reduce((s, a) => s + (a.minPayment ?? 0), 0);
 
     // ---- Affordability ----

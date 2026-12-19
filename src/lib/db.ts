@@ -173,9 +173,16 @@ export class DB {
   }
 
   async delete(store: StoreName, key: string): Promise<void> {
+    await this.deleteMany(store, [key]);
+  }
+
+  /** Delete many records in one atomic transaction (e.g. undoing an import): all or nothing, and quick. */
+  async deleteMany(store: StoreName, keys: string[]): Promise<void> {
+    if (!keys.length) return;
     const t = this.idb.transaction([store, 'syncMeta'], 'readwrite');
-    t.objectStore(store).delete(key);
-    this.mark(t, store, key, true);
+    const s = t.objectStore(store);
+    const at = stamp();
+    for (const key of keys) { s.delete(key); this.mark(t, store, key, true, at); }
     await done(t);
   }
 
@@ -245,12 +252,14 @@ export class DB {
 
   async exportAll(): Promise<BackupFile> {
     const t = this.idb.transaction([...STORE_NAMES, 'syncMeta']);
+    // Every read is queued before the first await, so the transaction cannot close between them.
+    const metaReq = req(t.objectStore('syncMeta').getAll()) as Promise<SyncMeta[]>;
     const entries = await Promise.all(STORE_NAMES.map(async (n) => {
       // Original statement files are never put in backups.
       const rows = n === 'statementFiles' ? [] : await req(t.objectStore(n).getAll());
       return [n, rows] as const;
     }));
-    const meta = await req(t.objectStore('syncMeta').getAll()) as SyncMeta[];
+    const meta = await metaReq;
     return { app: 'financial-tool', schemaVersion: DB_VERSION, exportedAt: new Date().toISOString(), data: Object.fromEntries(entries) as BackupFile['data'], sync: { v: 1, meta } };
   }
 
