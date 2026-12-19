@@ -205,6 +205,21 @@ function topics(): Topic[] {
       note: t('Zelle, Venmo and Bizum payments start in Transfers, which do not count as spending. If one was really a purchase or a bill, move it to a spending category.'),
     },
     {
+      id: 'trends',
+      title: t('See your trends'),
+      intro: t('More > Trends shows how your money is moving, worked out on your device:'),
+      points: [
+        t('Net worth over time: what you own minus what you owe at the end of each month. The app saves your balances each month; months before that are estimated from your transactions and statements.'),
+        t('Cash flow: money in next to spending, month by month.'),
+        t('Spending by day of the week: darker squares are days you spent more (fixed bills like rent are left out). Tap one to see the amount.'),
+        t('Card utilization: how much of each credit limit is used. Under 30% usually helps credit scores.'),
+        t('Category trends: a small line for each category over 12 months, and whether this month is above or below its usual month.'),
+        t('Accounts in other currencies are converted with the rates saved in the Currency converter, or left out when there is no rate.'),
+      ],
+      note: t('Home can show your net worth trend and your savings goals too: tap “Customize Home” to turn the cards on or off. With “Hide balances” on, charts stay hidden until you tap them.'),
+      link: { label: t('Open Trends'), view: 'trends' },
+    },
+    {
       id: 'bills',
       title: t('Track bills and subscriptions'),
       steps: [

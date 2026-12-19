@@ -1,0 +1,23 @@
+/* Trends screen */
+.tr-sub { margin: 4px 0 10px; }
+.tr-head { display: flex; flex-direction: column; margin-bottom: 6px; }
+.tr-head .big { margin: 2px 0; }
+.tr-line { display: block; margin: 0 0 10px; }
+.tr-range { flex: none; width: 168px; }
+.tr-range button { min-height: 34px; font-size: 13px; }
+.tr-cur { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 10px; }
+.tr-cur select { width: auto; }
+.tr-foot { text-align: center; margin: 6px 12px 18px; }
+.tr-gauge-all { margin: 4px 0 12px; }
+.tr-gauge-all .center { text-align: center; margin: 2px 0 0; }
+.tr-gauges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px 12px; }
+.tr-gauges li { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 0; }
+.tr-gname { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warn { color: var(--warn); }
+.tr-sparks { list-style: none; margin: 0; padding: 0; }
+.tr-sparks li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(86px, auto); gap: 8px; align-items: center; padding: 8px 0; }
+.tr-sparks li + li { border-top: 1px solid var(--line); }
+.tr-spark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.tr-spark-val { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
+.tr-spark-val small { font-size: 12px; white-space: nowrap; }
+.heat-cell { max-height: 24px; }

@@ -396,3 +396,129 @@ export function donutChart(o: DonutOptions): HTMLElement {
 
   return h('figure', { class: 'chart donut' }, ring, readout, legend);
 }
+
+// ---------- Sparkline (category trends, net worth on Home) ----------
+
+/**
+ * A tiny line with no axes, for a trend next to a number. Decorative: the numbers beside it carry
+ * the meaning, so it is hidden from screen readers. Scaled from 0 (or the lowest value when it is
+ * negative) to the highest, so a flat line means "about the same each month".
+ */
+export function sparkline(values: number[], opts: { width?: number; height?: number; color?: string; fromZero?: boolean } = {}): SVGSVGElement {
+  const w = opts.width ?? 96, hgt = opts.height ?? 28, pad = 3;
+  const svg = s('svg', { class: 'spark', viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, 'aria-hidden': 'true', focusable: 'false' });
+  if (opts.color && /^#[0-9a-f]{6}$/i.test(opts.color)) svg.style.setProperty('--c', opts.color);
+  const vals = values.map((v) => (Number.isFinite(v) ? v : 0));
+  if (!vals.length) return svg;
+  const lo = opts.fromZero === false ? Math.min(...vals) : Math.min(0, ...vals), hi = Math.max(...vals);
+  const x = (i: number) => (vals.length === 1 ? w / 2 : pad + (i / (vals.length - 1)) * (w - pad * 2));
+  const y = (v: number) => hgt - pad - ((v - lo) / (hi - lo || 1)) * (hgt - pad * 2);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  svg.append(s('path', { d: `${d}L${x(vals.length - 1).toFixed(1)},${hgt - pad}L${x(0).toFixed(1)},${hgt - pad}Z`, class: 'spark-area' }));
+  svg.append(s('path', { d, class: 'spark-line animate', pathLength: 1 }));
+  svg.append(s('circle', { cx: x(vals.length - 1), cy: y(vals[vals.length - 1]!), r: 2.6, class: 'spark-dot' }));
+  return svg;
+}
+
+// ---------- Paired columns (cash flow: money in vs spending) ----------
+
+export interface PairColumn { label: string; longLabel: string; income: number; spending: number }
+
+/**
+ * Two bars per month on one scale: money in and spending. Tap a month to read its numbers and what
+ * was left over underneath. Spending above money in also gets a ▲ under the month, not only color.
+ */
+export function pairedColumns(cols: PairColumn[], format: (v: number) => string, labels: { income: string; spending: string; left: string; over: string }, selected = cols.length - 1): HTMLElement {
+  const max = Math.max(1, ...cols.map((c) => Math.max(c.income, c.spending)));
+  const detail = h('div', { class: 'cols-detail', 'aria-live': 'polite' });
+  const area = h('div', { class: 'cols pair-cols', role: 'group' });
+  const buttons: HTMLButtonElement[] = [];
+  const select = (i: number) => {
+    const c = cols[i]!;
+    const net = c.income - c.spending;
+    buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    detail.replaceChildren(h('strong', {}, c.longLabel),
+      h('span', {}, h('i', { class: 'key-box pair-in' }), `${labels.income} ${format(c.income)}`),
+      h('span', {}, h('i', { class: 'key-box pair-out' }), `${labels.spending} ${format(c.spending)}`),
+      h('span', { class: net < 0 ? 'neg' : 'pos' }, `${net < 0 ? labels.over : labels.left} ${format(Math.abs(net))}`));
+  };
+  cols.forEach((c, i) => {
+    const pair = h('div', { class: 'pair' });
+    const inc = h('i', { class: 'pair-in' }), out = h('i', { class: 'pair-out' });
+    inc.style.height = `${(c.income / max) * 100}%`;
+    out.style.height = `${(c.spending / max) * 100}%`;
+    pair.style.setProperty('--d', `${i * 45}ms`);
+    pair.append(inc, out);
+    const over = c.spending > c.income && c.spending > 0;
+    const btn = h('button', { type: 'button', class: 'col', 'aria-label': `${c.longLabel}: ${labels.income} ${format(c.income)}, ${labels.spending} ${format(c.spending)}` },
+      pair, h('span', { class: 'col-label' }, over ? `${c.label}▲` : c.label));
+    btn.addEventListener('click', () => select(i));
+    buttons.push(btn);
+    area.append(btn);
+  });
+  if (cols.length) select(Math.max(0, Math.min(cols.length - 1, selected)));
+  return h('figure', { class: 'chart' },
+    h('div', { class: 'chart-legend' }, h('span', {}, h('i', { class: 'key-box pair-in' }), labels.income),
+      h('span', {}, h('i', { class: 'key-box pair-out' }), labels.spending)),
+    area, detail);
+}
+
+// ---------- Heat grid (spending by day of the week) ----------
+
+export interface HeatCell { level: 0 | 1 | 2 | 3 | 4; label: string }
+export interface HeatRow { label: string; cells: (HeatCell | null)[]; footer?: boolean }
+
+/**
+ * A grid of shaded cells: darker = more. Tap a cell to read it underneath. Every cell's full text
+ * (date and amount) is its accessible name, so the grid reads without color.
+ */
+export function heatGrid(o: { columns: string[]; rows: HeatRow[]; label: string; scale: { less: string; more: string }; hint: string }): HTMLElement {
+  const readout = h('p', { class: 'heat-readout', 'aria-live': 'polite' }, o.hint);
+  const grid = h('div', { class: 'heat', role: 'group', 'aria-label': o.label });
+  grid.style.setProperty('--cols', String(o.columns.length));
+  grid.append(h('span', { class: 'heat-corner' }), ...o.columns.map((c) => h('span', { class: 'heat-col' }, c)));
+  let picked: HTMLElement | null = null;
+  o.rows.forEach((r, ri) => {
+    grid.append(h('span', { class: `heat-row${r.footer ? ' foot' : ''}` }, r.label));
+    r.cells.forEach((c, ci) => {
+      if (!c) { grid.append(h('span', { class: 'heat-cell empty', 'aria-hidden': 'true' })); return; }
+      const b = h('button', { type: 'button', class: `heat-cell heat-${c.level}${r.footer ? ' foot' : ''}`, 'aria-label': c.label });
+      b.style.setProperty('--d', `${(ri + ci) * 12}ms`);
+      b.addEventListener('click', () => {
+        picked?.classList.remove('on');
+        if (picked === b) { picked = null; readout.textContent = o.hint; return; }
+        picked = b; b.classList.add('on'); readout.textContent = c.label;
+      });
+      grid.append(b);
+    });
+  });
+  const scale = h('div', { class: 'heat-scale', 'aria-hidden': 'true' }, h('span', {}, o.scale.less),
+    ...[0, 1, 2, 3, 4].map((l) => h('i', { class: `heat-cell heat-${l}` })), h('span', {}, o.scale.more));
+  return h('figure', { class: 'chart' }, grid, scale, readout);
+}
+
+// ---------- Gauge (card utilization) ----------
+
+/**
+ * Half-circle gauge for a share of a limit (0..1, drawn up to 100%). `level` picks the color, and the
+ * percentage is written in the middle, so it reads without color. A tick marks `mark` (e.g. 30%).
+ */
+export function gauge(o: { ratio: number; level: 'good' | 'high' | 'near'; text: string; label: string; mark?: number; size?: 'big' | 'small' }): HTMLElement {
+  const r = 46, cx = 60, cy = 58;
+  const svg = s('svg', { class: `gauge-svg ${o.level}`, viewBox: '0 0 120 66', role: 'img', 'aria-label': o.label });
+  const arc = `M${cx - r},${cy}A${r},${r} 0 0 1 ${cx + r},${cy}`;
+  const ratio = Math.max(0, Math.min(1, Number.isFinite(o.ratio) ? o.ratio : 0));
+  svg.append(s('path', { d: arc, class: 'gauge-track', pathLength: 1 }));
+  const fillPath = s('path', { d: arc, class: 'gauge-fill', pathLength: 1 });
+  fillPath.style.setProperty('--r', String(ratio));
+  if (ratio > 0) svg.append(fillPath);
+  if (o.mark !== undefined) {
+    const a = Math.PI * (1 - o.mark);
+    const p = (rad: number) => `${(cx + rad * Math.cos(a)).toFixed(2)},${(cy - rad * Math.sin(a)).toFixed(2)}`;
+    svg.append(s('path', { d: `M${p(r - 9)}L${p(r + 9)}`, class: 'gauge-mark' }));
+  }
+  const txt = s('text', { x: cx, y: cy - 4, 'text-anchor': 'middle', class: 'gauge-text' });
+  txt.textContent = o.text;
+  svg.append(txt);
+  return h('div', { class: `gauge ${o.size ?? 'small'}` }, svg);
+}

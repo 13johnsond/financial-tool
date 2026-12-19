@@ -37,3 +37,15 @@ export function secret(text: string, cls = ''): HTMLElement {
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
   return el;
 }
+
+/**
+ * A chart or block that shows amounts: while "Hide balances" is on it is replaced by a button that
+ * says the amounts are hidden, and the block is only built when that button is tapped.
+ */
+export function secretBlock(build: () => HTMLElement | null, what = t('Chart hidden')): HTMLElement | null {
+  if (!hideBalances()) return build();
+  const btn = h('button', { type: 'button', class: 'masked-block' }, h('span', { class: 'masked-dots', 'aria-hidden': 'true' }, MASK), h('span', {}, what), h('small', {}, t('Tap to show.')));
+  const wrap = h('div', {}, btn);
+  btn.addEventListener('click', () => { const el = build(); wrap.replaceChildren(...(el ? [el] : [])); });
+  return wrap;
+}
