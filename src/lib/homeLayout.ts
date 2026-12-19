@@ -7,7 +7,7 @@ import { estimateMinimum, ruleFor } from './minimumRule';
 import { addDays, weekStartOf } from './period';
 import { expandSplits } from './txExtras';
 
-export const HOME_CARDS = ['totals', 'budget', 'cardPayments', 'week', 'tips'] as const;
+export const HOME_CARDS = ['totals', 'netWorth', 'budget', 'goals', 'cardPayments', 'bills', 'week', 'tips'] as const;
 export type HomeCardId = (typeof HOME_CARDS)[number];
 export const HOME_LAYOUT_KEY = 'homeLayout';
 

@@ -16,6 +16,8 @@ import { decideBalanceUpdate, type BalanceDecision } from './accountBalance';
 import { parseStatement, type ParsedStatement, type StatementRegion } from './parseStatement';
 import { detectAccount, fillBlanks, matchAccount, newAccountFromStatement, suggestAccountName, type DetectedAccount } from './detectAccount';
 import { saveImport, undoImport, undoRemovesAccount } from './saveImport';
+import { guardedSave } from './guardedSave';
+import { holdUpdates } from '../../lib/updates';
 import type { TextLine } from './extractText';
 import { TYPE_LABELS } from '../../views/accounts';
 import { buildImport, type ImportPreview } from './importStatement';
@@ -73,6 +75,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
   const importSources = async (sources: StatementSource[]) => {
     if (busy || !sources.length) return;
     busy = true;
+    const release = holdUpdates(); // no reload for an app update while a statement is being reviewed
     try {
       for (const src of sources) {
         const read = await readStatement(src, status, region());
@@ -82,6 +85,7 @@ async function renderPicker(root: HTMLElement, ctx: AppContext, repo: Statements
       }
     } finally {
       busy = false;
+      release();
     }
     await renderPicker(root, ctx, repo);
   };
@@ -437,7 +441,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
 
       const save = h('button', { type: 'button' }, t('Save transactions'));
       const cancel = h('button', { type: 'button' }, more ? t('Stop importing') : t('Cancel'));
-      save.addEventListener('click', async () => {
+      save.addEventListener('click', guardedSave(ctx, save, async () => {
         if (isNew && !newName.trim()) { window.alert(t('Enter a name.')); return; }
         save.disabled = true;
         const rows = p.rows.map((r, i) => ({ r, i })).filter(({ i }) => include(i));
@@ -463,7 +467,7 @@ async function renderReview(root: HTMLElement, ctx: AppContext, repo: Statements
           ? tn(rows.length, 'Added “{account}” and saved {n} transaction', 'Added “{account}” and saved {n} transactions', { account: newName.trim() })
           : tn(rows.length, 'Saved {n} transaction', 'Saved {n} transactions'));
         resolve(true);
-      });
+      }));
       cancel.addEventListener('click', () => resolve(false));
       wrap.append(h('div', { class: 'st-row' }, cancel, save));
       const check = h('button', { type: 'button', class: 'st-linkbtn' }, t('Something read wrong? Make a layout check to share'));

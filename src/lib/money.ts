@@ -94,6 +94,16 @@ export function monthlyIncome(i: Pick<IncomeSource, 'amount' | 'frequency'>): Ce
   return Math.round((i.amount * PERIODS_PER_YEAR[i.frequency]) / 12);
 }
 
+/**
+ * Is this income being paid now? An income whose end date has passed (an old job) or that has not
+ * started yet (a new job next month) is left out of "monthly take-home" totals, but kept in the list.
+ */
+export function isCurrentIncome(i: Pick<IncomeSource, 'startDate' | 'endDate'>, today: string): boolean {
+  if (i.endDate && i.endDate < today) return false;
+  if (i.startDate && i.startDate > today) return false;
+  return true;
+}
+
 /** GUESS used when a before-tax income has no tax rate of its own. */
 export const DEFAULT_TAX_PERCENT = 25;
 

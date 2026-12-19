@@ -19,7 +19,6 @@ export function txList(
   } = {},
 ): HTMLElement {
   const box = h('div', {});
-  const active = categories.filter((c) => !c.archived);
   // "Move similar ones" never touches split transactions: their parts were shared out by hand.
   const movable = all.filter((o) => !isSplit(o));
   const order = opts.keepOrder ? shown : [...shown].sort((a, b) => b.date.localeCompare(a.date));
@@ -28,7 +27,9 @@ export function txList(
     const original = all.find((o) => o.id === tx.id) ?? tx;
     const edit = () => openTxEditor(ctx, repo, original, categories, all, redraw, { currency: cur, accountName: opts.detail?.(tx) });
     const split = isSplit(original);
-    const sel = categorySelect(active, tx.categoryId);
+    // Hidden categories are left out of the picker, except the one this transaction is in:
+    // without it the picker would show the first category in the list as if it were picked.
+    const sel = categorySelect(categories.filter((c) => !c.archived || c.id === tx.categoryId), tx.categoryId);
     const picker = split
       ? h('button', { type: 'button', class: 'st-split', onclick: edit }, tx.part
         ? t('✂️ Part {n} of {count}, of {amount}', { n: tx.part.index + 1, count: tx.part.count, amount: ctx.money(tx.part.total, cur) })

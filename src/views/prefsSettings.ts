@@ -17,7 +17,7 @@ export async function privacyAlertsCard(ctx: AppContext): Promise<HTMLElement> {
 
   return h('section', { class: 'card' }, h('h2', {}, t('Privacy & alerts')),
     h('label', { class: 'switch' }, hide, h('span', {}, t('Hide balances until tapped')),
-      h('small', { class: 'hint' }, t('Amounts on the Overview and Accounts screens show as •••• until you tap them. Handy when checking the app in public. Only on this device.'))),
+      h('small', { class: 'hint' }, t('Amounts on the Overview, Accounts and Trends screens show as •••• until you tap them. Handy when checking the app in public. Only on this device.'))),
     field(t('Budget warning'), alert, t('A category’s bar turns to the warning color once this much of its budget is spent. Applies to variable spending.')));
 }
 

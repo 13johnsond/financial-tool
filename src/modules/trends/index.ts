@@ -1,0 +1,1 @@
+export { trendsModule } from './trendsView';
