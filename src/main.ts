@@ -22,6 +22,7 @@ import { lang, langPref, setLangPref, t } from './lib/i18n';
 import { APP_NAME } from './lib/brand';
 import { loadLock, saveLock, shouldRelock } from './lib/lock';
 import { showLockScreen } from './views/lock';
+import { newVersionReady, reloadIfReady } from './lib/updates';
 
 const MAX_TABS = 5;
 
@@ -111,7 +112,7 @@ async function start() {
     document.title = `${mod.title} · ${APP_NAME}`;
     window.scrollTo(0, 0);
   }
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => { reloadIfReady(); void route(); });
   await route();
 
   // Lock again after the app has been in the background (Settings > App lock > Lock after).
@@ -145,10 +146,14 @@ async function start() {
   registerSW({
     immediate: true,
     onNeedRefresh() {},
+    // A new version is active: reload to use it, but never in the middle of an unsaved import review
+    // or form (that used to happen when the iPhone app was reopened while an update was waiting).
+    onNeedReload() { newVersionReady(); },
     onOfflineReady() { ctx.toast(t('Ready to work offline')); },
     // An app on the iPhone Home Screen is often resumed, not restarted, so it would only look for
     // updates after being closed from the app switcher. Check again whenever it comes back to the
-    // screen (at most every 10 minutes) and every hour while open. A new version then loads by itself.
+    // screen (at most every 10 minutes) and every hour while open. A new version then loads by itself
+    // once nothing unsaved is on screen.
     onRegisteredSW(_url, reg) {
       if (!reg) return;
       let last = Date.now();

@@ -13,9 +13,10 @@ export function txList(
   opts: { empty?: string; fullDate?: boolean; currencyOf?: (accountId: string) => string | undefined; detail?: (tx: Transaction) => string } = {},
 ): HTMLElement {
   const box = h('div', {});
-  const active = categories.filter((c) => !c.archived);
   for (const tx of [...shown].sort((a, b) => b.date.localeCompare(a.date))) {
-    const sel = categorySelect(active, tx.categoryId);
+    // Hidden categories are left out of the picker, except the one this transaction is in:
+    // without it the picker would show the first category in the list as if it were picked.
+    const sel = categorySelect(categories.filter((c) => !c.archived || c.id === tx.categoryId), tx.categoryId);
     const extra = opts.detail?.(tx);
     const row = h('div', { class: 'st-tx' },
       h('span', { class: 'st-muted' }, opts.fullDate ? tx.date : tx.date.slice(5)),

@@ -8,6 +8,7 @@ import { fill, h } from '../lib/dom';
 import { t } from '../lib/i18n';
 import { APP_NAME } from '../lib/brand';
 import { isIOS, isStandalone } from '../lib/install';
+import { feedbackButton } from '../lib/feedbackButton';
 
 interface Topic {
   id: string;
@@ -36,14 +37,48 @@ function topics(): Topic[] {
       note: t('Installing keeps your data safer: iPhone can clear data for websites you have not opened in a while, but not for apps on your Home Screen.'),
     },
     {
-      id: 'install-other',
-      title: t('Install on Android or a computer'),
+      id: 'install-android',
+      title: t('Install on Android'),
+      steps: [
+        t('Open the app’s link in Chrome.'),
+        t('Tap the ⋮ menu at the top right and choose “Add to Home screen” (or “Install app”).'),
+        t('If asked, choose Install, then confirm.'),
+        t('From now on, open the app from its icon on your Home screen or in your app list.'),
+      ],
       points: [
-        t('Android: open the link in Chrome, tap the ⋮ menu and choose “Install app” or “Add to Home screen”.'),
-        t('Windows, Mac or Linux: open the link in Chrome or Edge and click the install icon at the right of the address bar.'),
+        t('If an “Install” banner appears at the bottom of the screen, you can just tap it.'),
+        t('Samsung Internet: tap the ≡ menu, choose “Add page to”, then “Home screen”.'),
+      ],
+      note: t('Once installed, the app works offline. Uninstalling it deletes its data, so save a backup first.'),
+    },
+    {
+      id: 'install-desktop',
+      title: t('Install on a computer'),
+      steps: [
+        t('Open the app’s link in Chrome or Edge.'),
+        t('Click the install icon at the right of the address bar (a screen with a down arrow), then Install.'),
+        t('The app opens in its own window. Find it later in the Start menu, the Dock or Launchpad, like any other app.'),
+      ],
+      points: [
+        t('No install icon? Chrome: ⋮ menu > “Cast, save and share” > “Install page as app”. Edge: … menu > Apps > “Install this site as an app”.'),
         t('Mac with Safari: choose File > Add to Dock.'),
+        t('Firefox cannot install apps this way. Use Chrome, Edge or Safari.'),
       ],
       note: t('Each phone or computer keeps its own separate copy of your data. To bring statements and changes from one to another, use Sync devices (see below).'),
+    },
+    {
+      id: 'new-name',
+      title: t('See the new name on your Home Screen'),
+      intro: t('The app is now called {app}. If you added it to your iPhone before, its icon keeps the old name until you add it again. The app works the same either way, so this is optional.', { app: APP_NAME }),
+      steps: [
+        t('In the app, go to More > Settings & backup, type a passphrase and tap “Save backup file”. Save it to Files or iCloud Drive.'),
+        t('Touch and hold the old icon and remove it from your Home Screen. This deletes the app’s data on this phone, which is why you saved a backup first.'),
+        t('Open the app’s link in Safari, tap Share and choose “Add to Home Screen”. The new name is filled in for you.'),
+        t('Open the new icon, go to More > Settings & backup, tap “Restore from file” and pick your backup.'),
+        t('Turn App lock back on, and check Appearance, language and number format: those are saved on each device, not in backups.'),
+      ],
+      note: t('On Android phones and computers the name usually updates by itself. If it does not, save a backup before you reinstall.'),
+      link: { label: t('Open Settings'), view: 'settings' },
     },
     {
       id: 'lock',
@@ -147,9 +182,16 @@ function topics(): Topic[] {
       steps: [
         t('Open the Budget tab and tap “Edit budgets”.'),
         t('Enter a monthly amount for each category. Fixed costs (rent, phone, insurance) stay the same each month; variable costs (groceries, eating out) change.'),
+        t('Not sure what to enter? Tap “Suggest from last 3 months” to fill empty budgets from what you usually spend.'),
         t('Come back any time: “Over budget” and “Room to spend” show how this month is going. Use ‹ and › to see other months.'),
       ],
-      note: t('Paid on a set day? In Settings, “Budget month starts on” lets each budget month run from one payday to the next. To change what Home shows, tap “Customize Home” at the bottom of Home.'),
+      points: [
+        t('Month shows where your money went in a chart, and how each category compares with your average month.'),
+        t('Year shows spending month by month over the last 12 months or a whole year, with your monthly average for each category.'),
+        t('A variable category’s bar turns to the warning color once 90% of its budget is spent. Change that under Settings > Privacy & alerts > “Budget warning”.'),
+        t('Paid on a set day? “Budget month starts on” lets each budget month run from one payday to the next (see “Numbers, dates and your budget month” below).'),
+      ],
+      note: t('Transfers and credit card payments are not counted as spending, so a purchase is never counted twice.'),
       link: { label: t('Open Budget'), view: 'budget' },
     },
     {
@@ -176,6 +218,71 @@ function topics(): Topic[] {
       ],
       note: t('Home can show your net worth trend and your savings goals too: tap “Customize Home” to turn the cards on or off. With “Hide balances” on, charts stay hidden until you tap them.'),
       link: { label: t('Open Trends'), view: 'trends' },
+    },
+    {
+      id: 'bills',
+      title: t('Track bills and subscriptions'),
+      steps: [
+        t('Go to More > Bills & subscriptions.'),
+        t('In the list of repeating charges found in your statements, tap Add for each one that is a bill or subscription, or “Not a bill” to hide it. Tap a charge to check its amount and date first.'),
+        t('Tap “+ Add a bill” for bills that are not in your statements yet, like rent paid in cash.'),
+        t('The calendar shows what is due each day, card payments included. Tap a day to see its payments, and ‹ › to change month.'),
+      ],
+      note: t('Card payments appear when a card has a balance and a due day (set it in Accounts). Bills and card payments are marked Paid when a matching payment shows up in an imported statement.'),
+      link: { label: t('Open Bills'), view: 'bills' },
+    },
+    {
+      id: 'categories',
+      title: t('Change category icons, colors and names'),
+      steps: [
+        t('On the Budget tab, tap “Edit budgets”, then “Icons, colors & hidden categories”. Or go to More > Settings & backup > Appearance > “Category icons, colors & names”.'),
+        t('Tap a category. Pick an icon (or type any emoji), a color for charts, and change its name if you like.'),
+        t('Tap Save. “Reset icon and color” goes back to the app’s own choice.'),
+      ],
+      points: [
+        t('Don’t use a category? Tick “Hide this category” to take it out of category lists and budgets. Spending already in it still counts.'),
+        t('Hidden categories are listed at the bottom of the same screen. Tap one and untick “Hide this category” to bring it back.'),
+        t('To add a category of your own, tap “+ Add category” under “Edit budgets”.'),
+      ],
+      note: t('Category changes carry over to your other devices with Sync devices.'),
+      link: { label: t('Open Categories'), view: 'categories' },
+    },
+    {
+      id: 'home',
+      title: t('Choose what Home shows'),
+      steps: [
+        t('Scroll to the bottom of the Home tab and tap “Customize Home” (or go to More > Settings & backup > Home screen).'),
+        t('Tick the cards you want: net worth and totals, budget left this month, spending this week, upcoming card payments and tips.'),
+        t('Use the arrows to change their order. “Reset to default” puts everything back.'),
+      ],
+      note: t('Backup reminders and the welcome card always show. Each device keeps its own Home layout.'),
+      link: { label: t('Open Home'), view: 'home' },
+    },
+    {
+      id: 'appearance',
+      title: t('Change how the app looks'),
+      intro: t('Go to More > Settings & backup > Appearance.'),
+      points: [
+        t('Theme: dark, light, or “Match phone” to follow your phone’s setting.'),
+        t('Accent color: the color of buttons, links and highlights.'),
+        t('Text size: from Small to Larger. Everything on screen grows with it.'),
+        t('Compact view: less space around cards and rows, so more fits on the screen.'),
+      ],
+      note: t('These are saved on this device only, so your phone and computer can look different.'),
+      link: { label: t('Open Settings'), view: 'settings' },
+    },
+    {
+      id: 'formats',
+      title: t('Numbers, dates and your budget month'),
+      intro: t('Go to More > Settings & backup > Numbers and dates.'),
+      points: [
+        t('Number format: how amounts are written, such as 1,234.56 or 1.234,56. “Match language” follows the app’s language.'),
+        t('Show cents: turn it off to round amounts to whole units on screen. Math still uses exact amounts.'),
+        t('Week starts on: the day “Spending this week” on Home starts counting from.'),
+        t('Budget month starts on: pick your payday so each budget month runs from one paycheck to the next. If it starts after the 15th, the period is named after the next month: 25 Dec – 24 Jan is January.'),
+      ],
+      note: t('Paid every week or two? Leave the budget month on the 1st and set how often you are paid on the Income tab.'),
+      link: { label: t('Open Settings'), view: 'settings' },
     },
     {
       id: 'tools',
@@ -218,6 +325,19 @@ function topics(): Topic[] {
       link: { label: t('Open Settings'), view: 'settings' },
     },
     {
+      id: 'split',
+      title: t('Split a bill or a trip'),
+      steps: [
+        t('Go to More > Split expenses.'),
+        t('Split a bill: enter the bill before tax and tip, the tax and tip, and the people. Choose Even, Shares, %, Exact or Items.'),
+        t('With Items, add each dish and tap who shared it. Tax and tip are shared in proportion to what each person had.'),
+        t('Groups & trips: tap “+ New group”, add the people, then “+ Add expense” each time someone pays.'),
+        t('“Settle up” shows the fewest payments that square everyone up. Tap “Mark paid” when someone pays.'),
+      ],
+      note: t('Names and amounts stay on this device. “Share summary” sends only the totals you see, and only when you tap it.'),
+      link: { label: t('Open Split expenses'), view: 'split' },
+    },
+    {
       id: 'privacy',
       title: t('Your privacy'),
       points: [
@@ -250,11 +370,14 @@ export const helpView: FeatureModule = {
   placement: 'more',
   render(root, ctx) {
     // Not installed yet: open the install steps for this device.
-    const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : 'install-other';
+    const openFirst = isStandalone() ? null : isIOS() ? 'install-iphone' : /Android/i.test(navigator.userAgent) ? 'install-android' : 'install-desktop';
     fill(root,
       h('header', { class: 'page-head' }, h('button', { class: 'icon-btn', 'aria-label': t('Back'), onclick: () => ctx.go('more') }, '‹'), h('h1', {}, t('Help'))),
       h('p', { class: 'small muted help-intro' }, t('A short guide to each part of {app}. Tap a topic to open it.', { app: APP_NAME })),
       ...topics().map((tp) => topicCard(tp, tp.id === openFirst, ctx.go)),
+      h('section', { class: 'card' }, h('h2', {}, t('Questions or ideas?')),
+        h('p', { class: 'small' }, t('Send a note to whoever shared the app with you. No financial data is included.')),
+        h('div', { class: 'actions' }, feedbackButton(ctx))),
     );
   },
 };

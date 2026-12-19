@@ -1,0 +1,19 @@
+name: Tests on pull requests
+# Runs the tests and a build for every pull request, so problems show up before merging
+# (the Pages workflow only runs after a merge to main).
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
