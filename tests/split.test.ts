@@ -141,9 +141,9 @@ test('feedback email carries only version, device and language', () => {
   assert.ok(url.startsWith('mailto:help@example.com?subject='));
   const q = new URLSearchParams(url.slice(url.indexOf('?') + 1));
   assert.deepEqual([...q.keys()], ['subject', 'body']);
-  assert.equal(q.get('subject'), 'M&D Financing feedback');
+  assert.equal(q.get('subject'), 'MoniCoin feedback');
   const body = q.get('body')!;
-  assert.match(body, /M&D Financing v0\.1\.0 \(2026-12-18 · abc1234\)/);
+  assert.match(body, /MoniCoin v0\.1\.0 \(2026-12-18 · abc1234\)/);
   assert.match(body, /Device: iPhone · installed/);
   assert.match(body, /No financial data/);
   setLangForTests(null);
